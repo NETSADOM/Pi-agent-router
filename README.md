@@ -2,6 +2,28 @@
 
 TRP2 Week 1. A Pi extension that picks the model and reasoning effort for every LLM call and every delegated sub-task, prices each switch against the warm cache, and explains itself. It is tested on five held-out SWE-rebench tasks through Harbor.
 
+## What I built (original work)
+
+I wrote everything below for this project, using AI coding agents, and checked it against the code and the run files. No code was copied from other routers (see Credits).
+
+- **The router plugin** (`router/`, about 540 lines of TypeScript):
+  - **Policy:** a readable policy file (`policy.json`, explained in POLICY.md) and a decision layer separate from the engines (`policy.ts`).
+  - **Engines:** two of them, `rules` with no LLM and `llm` (`engines.ts`).
+  - **Switch pricing:** every switch is priced against the warm cache before it happens.
+  - **Run signals:** these step the tier up or down.
+  - **Floors:** `payments/` and `auth/` work stays on the strongest model.
+  - **Sub-tasks:** a `delegate` tool runs them from a written spec.
+  - **Compaction:** handled as a cache reset.
+  - **Engineer controls:** `/route` and `/route off`, and an end-of-task receipt.
+  - **Traces:** one JSONL record per decision.
+- **Offline tests** (`router/test.mjs`): 72 checks that drive the real plugin with fake Pi events.
+- **The evaluation:**
+  - **Harbor adapters** (`bench/routed_pi.py`) and the run script (`bench/final.sh`).
+  - **The runs:** A, B and Best on the 5 held-out tasks, in `runs/` and `traces/`.
+  - **Scripts:** `bench/results.py` computes every figure in RESULTS.md, and `bench/explain.py` explains any decision in plain words.
+- **Documents:** design, policy, results, failures with a Brier score, claims, known gaps, and a memo to the VP of Engineering.
+- **Interim:** the Sim Hours world and failure scenarios (`interim/`).
+
 | Part | Where |
 |---|---|
 | The plugin | [router/](router/): `index.ts` (Pi extension), `policy.ts` (decides), `engines.ts` (advises), `policy.json` (the rules) |
