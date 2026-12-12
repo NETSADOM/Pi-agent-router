@@ -15,6 +15,8 @@ set -e
 SET=${SET:-heldout}
 PI_VERSION=1.8.0
 MEMORY_MB=${MEMORY_MB:-4096}   # tasks ask for 8G; this machine's Docker has less, so Harbor's request is lowered
+# Offline option: a tar of python3 + harbor (files only, no environment) mounted at /harbor-py.tar skips the downloads
+[ -f /harbor-py.tar ] && ! command -v harbor >/dev/null && tar xf /harbor-py.tar -C /
 command -v python3 >/dev/null || apk add -q python3 py3-pip >/dev/null
 command -v harbor >/dev/null || pip install -q --break-system-packages harbor==0.28.0 2>/dev/null
 model() { python3 -c "import json;p=json.load(open('router/policy.json'));print($1)"; }
@@ -31,7 +33,8 @@ fi
 OUT=bench/jobs/$SET-$CONFIG
 mkdir -p "$OUT"
 for t in $TASKS; do
-  if ls "$OUT"/*/"$t"__*/result.json >/dev/null 2>&1; then echo "skip $t (already run)"; continue; fi
+  short=$(printf %.32s "$t")   # Harbor cuts trial dir names to 32 characters
+  if ls "$OUT"/*/"$short"__*/result.json >/dev/null 2>&1; then echo "skip $t (already run)"; continue; fi
   echo "== $CONFIG $t on $MODEL"
   PYTHONPATH=bench harbor run -y -t "swe-rebench/$t" --agent-import-path "$AGENT" -m "$MODEL" --ak version=$PI_VERSION \
     --skip-credential-checks --override-memory-mb "$MEMORY_MB" -n 1 -o "$OUT" || echo "harbor exited $? on $t"
