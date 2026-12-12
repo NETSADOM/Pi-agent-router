@@ -54,7 +54,10 @@ prefix × (hit × cacheReadPrice + (1 − hit) × (cacheWritePrice if charged, e
 - **Held-out run:** the estimates totalled $0.428 against $0.402 reported (−6%), with a median error of 25% per call. The per-call error comes mainly from the prompt growing before the call (RESULTS.md).
 - **The brief's example:** with a 60,000-token prefix, reads at 0.05× and writes at 1.25×, staying costs 3,000 token-equivalents and switching to a model at one fifth the price costs 15,000.
 - **Our pool:** NVIDIA and Google charge no write premium, so a rebuild costs the plain input price.
-- **When a switch pays:** when the cache is already cold (first call, idle gap, compaction, sub-task). Then `warm()` prices *staying* cold too. There is no separate rule for it, and readiness still applies (KNOWN_GAPS.md G3).
+- **When a switch pays:** when the cache is already cold (first call, idle gap, compaction, sub-task). Then `warm()` prices *staying* cold too, and since policy version 9 an explicit rule acts on it.
+  - **Idle gap or compaction:** `route()` sets `cacheCold` when the current model served earlier calls but its last call is older than `cacheLifetimeMinutes`, or a compaction cleared `lastCallAt`. `choose()` then skips the clean-turn wait and steps down to the advised tier (`firstCall.unsureTier` if the advice is unsure) through `cheaperThatPays()`, logged as `step_down:cold_cache`. A new prompt after an idle gap is routed in `before_agent_start`, and a compaction in `session_compact`.
+  - **Sub-task start:** `delegate` always picks the sub-task's own tier (`subtasks`), because the child starts cold.
+  - **Tests:** 6 in `router/test.mjs`. The held-out runs used version 8, so their traces don't show this rule.
 
 **Effort against model:**
 - **Design:** an effort change keeps the model, so the router prefers it when no switch pays back.

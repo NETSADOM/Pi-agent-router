@@ -1,4 +1,4 @@
-# Copperline routing policy, version 8
+# Copperline routing policy, version 9
 
 This is the whole routing policy in plain words. The router reads the same rules from `router/policy.json`; each rule there has a `_why` next to it. A decision engine only gives advice. These rules decide, and nothing an engine says can break them.
 
@@ -49,6 +49,10 @@ After a step-up the counters start again, so the stronger model is judged on its
 ## When to step down
 
 Consider a cheaper model only after 3 clean turns in a row (no failed command, no failing test), or after a call slower than the latency target. The engine's advice must also be at least 60% confident. Weaker advice never moves the model, up or down.
+
+**Exception: a cold cache.** If the current model hasn't been called for longer than its cache lifetime (for example the engineer was away), or Pi has just compacted the conversation, nothing is cached any more, so switching costs nothing extra. Then the router doesn't wait for clean turns. It moves straight to the advised cheaper tier (the middle tier if the advice is unsure), but only if that is cheaper over the next 5 calls, and never below a floor.
+
+Version 9 added this exception after the held-out runs, which used version 8.
 
 ## When not to switch at all
 

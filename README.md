@@ -16,7 +16,7 @@ I wrote everything below for this project, using AI coding agents, and checked i
   - **Compaction:** handled as a cache reset.
   - **Engineer controls:** `/route` and `/route off`, and an end-of-task receipt.
   - **Traces:** one JSONL record per decision.
-- **Offline tests** (`router/test.mjs`): 72 checks that drive the real plugin with fake Pi events.
+- **Offline tests** (`router/test.mjs`): 78 checks that drive the real plugin with fake Pi events.
 - **The evaluation:**
   - **Harbor adapters** (`bench/routed_pi.py`) and the run script (`bench/final.sh`).
   - **The runs:** A, B and Best on the 5 held-out tasks, in `runs/` and `traces/`.
@@ -44,7 +44,7 @@ I wrote everything below for this project, using AI coding agents, and checked i
 - Harbor 0.28.0 with its built-in Pi agent, subclassed in `bench/routed_pi.py`.
 - Every run in a container; keys come from an env file outside the repo.
 
-**Pool for the final (policy version 8, free tiers):**
+**Pool for the final (free tiers; held-out runs on policy version 8, current version 9 adds the cold-cache step-down):**
 
 | Tier | Model | List price per million tokens (input / output) |
 |---|---|---|
@@ -148,7 +148,7 @@ All on 9 December 2026, with a free-tier Gemini key (tier 3 Gemini 4 Hydrogen, t
 
 | Check | Result |
 |---|---|
-| Offline suite, `router/test.mjs` | 72/72 pass |
+| Offline suite, `router/test.mjs` | 78/78 pass (12 Dec, policy 9) |
 | Live check, `scripts/live-check.sh`, rules engine | 6/6 pass: Nemotron from the first call (`task_analysis`), 13 of 15 calls on it, Hydrogen at payments/, every switch applied at the next call; $0.0086 vs $0.0367 pinned to Hydrogen. With Flash-Lite as tier 3 before: $0.0014 vs $0.0058 |
 | Live check, `engine: "llm"` (before first-call analysis) | 6/6 pass; 14 of 15 decisions from the advisor (one timed out and fell back to rules); advice took a median of 12 s, so the run took about 5 minutes; $0.0043 vs $0.0075 pinned |
 | Harbor 0.28, `bench/run.sh` on `docs-then-payments` | reward 1.0; 13 of 16 calls on Nemotron, Hydrogen at payments/, no errors; $0.013 vs $0.037 pinned to Hydrogen |

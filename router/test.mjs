@@ -244,6 +244,49 @@ section("cache: actual provider usage, compaction resets it");
   ok(c && Math.abs(d.estimateUsd.stay - (40000 * c.input + 800 * c.output) / 1e6) < 1e-5, `and prices the current model cold: $${d?.estimateUsd.stay}`);
 }
 
+section("a cold cache is a free moment to switch");
+{
+  const later = async (t, minutes, fn) => { const realNow = Date.now; Date.now = () => realNow() + minutes * 60_000; try { await fn(); } finally { Date.now = realNow; } };
+  const onPro = async (plugin) => { // hard ticket: top tier, warm, one clean turn (not enough to step down normally)
+    const t = session(plugin ? { plugin } : {});
+    await t.start("Refactor the parser");
+    await t.call(20000, 0.9); await t.turnEnd(read);
+    return t;
+  };
+  let t = await onPro();
+  await t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx); // next prompt within the cache lifetime
+  await t.call(20000, 0.9);
+  let d = t.traces().filter((r) => r.rule).at(-1);
+  ok(t.model() === PRO && d.inputs.cacheCold === false, `warm cache, one clean turn: it stays (${d.rule})`);
+
+  t = await onPro();
+  await later(t, 10, () => t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx)); // 10 minutes idle: Google's 5-minute cache is gone
+  await t.call(20000, 0);
+  d = t.traces().filter((r) => r.rule).at(-1);
+  ok(d.rule === "step_down:cold_cache" && t.model() === FLASH && d.inputs.cacheCold === true,
+    `after an idle gap longer than the cache lifetime it steps down at once, no clean turns needed (${d.rule} to ${t.model()})`);
+  ok(d.estimateUsd.horizon[2] < d.estimateUsd.horizon[3], `still only because it pays: 5 calls $${d.estimateUsd.horizon[2]} vs $${d.estimateUsd.horizon[3]} staying cold`);
+
+  t = await onPro();
+  t.ctx.getContextUsage = () => ({ tokens: 20000 });
+  await t.h.session_compact({ reason: "threshold" }, t.ctx);
+  await t.call(20000, 0);
+  d = t.traces().find((r) => r.at === "after_compaction");
+  ok(d?.rule === "step_down:cold_cache" && d.inputs.cacheCold === true, `after a compaction the same rule fires (${d?.rule})`);
+
+  t = session();
+  await t.start("Refactor services/payments/fees.py");
+  await t.call(20000, 0.9); await t.turnEnd(read);
+  await later(t, 10, () => t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx));
+  await t.call(20000, 0);
+  ok(t.model() === PRO, `a cold cache never moves payments/ work below its floor (${t.traces().filter((r) => r.rule).at(-1).rule})`);
+
+  t = await onPro(await load({ stepDown: { cleanTurnsInRow: 3, whenCacheCold: false } }));
+  await later(t, 10, () => t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx));
+  await t.call(20000, 0);
+  ok(t.model() === PRO, "with stepDown.whenCacheCold off, a cold cache alone does not switch");
+}
+
 section("request budget");
 {
   const t = session();

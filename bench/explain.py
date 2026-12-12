@@ -21,6 +21,7 @@ WHY = {
     "stay": "no rule asked for a change",
     "hold_not_ready": "the engine suggested a cheaper tier, but the step-down condition (3 clean turns or a slow call, confidence >= 0.6) was not met",
     "step_down": "clean turns and confident advice, and the cheaper tier is cheaper over the next 5 calls even after rebuilding the cache",
+    "step_down:cold_cache": "the current model's cache was cold (idle gap past its lifetime, or a compaction), so a switch lost nothing; the cheaper tier pays over the next 5 calls (policy 9)",
     "effort_only_no_payback": "a cheaper tier would not pay back the cache rebuild within 5 calls, so only the effort changed",
     "engine_up": "the engine confidently advised a stronger tier",
     "cost_ceiling": "the task reached its cost ceiling",

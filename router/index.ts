@@ -64,7 +64,8 @@ export default function (pi: ExtensionAPI) {
   const s: Signals = { turn: 0, taskText: "", failedCommandsInRow: 0, failingTestRunsAfterEdit: 0, editsToOneFile: 0, turnsWithoutProgress: 0, cleanTurnsInRow: 0, prefixTokens: 0 };
   const editsSinceGreen = new Map<string, number>(); // edits per file since the last passing test run
   let editedSinceTestRun = false;
-  const lastCallAt = new Map<string, number>(); // model key -> ms of its last completed call
+  const lastCallAt = new Map<string, number>(); // model key -> ms of its last completed call (cleared by compaction)
+  const calledOnce = new Set<string>(); // models that have served a call in this session
   const cacheSeen = new Map<string, { eligible: number; cached: number }>(); // provider -> tokens on calls that could hit the cache
   let floor: Tier = 1, floorRule: string | null = null;
   let spent = 0, advisorUsd = 0, turnStartedAt = 0, lastLatencyS = 0, lastOutput = 1000;
@@ -134,7 +135,11 @@ export default function (pi: ExtensionAPI) {
     const horizon = (t: Tier) => nextCall(t) + (policy.noSwitch.paybackCalls - 1)
       * callCost(cost(t), s.prefixTokens, cacheable(key(t)) ? hitRate(providerOf(key(t))) : 0, lastOutput);
     const fits = (t: Tier) => s.prefixTokens <= (policy.limits[key(t)]?.maxPrefixTokens ?? Infinity) && hasBudget(key(t));
-    const d = decide(policy, advice, s, { current: tier, floor, floorRule, spentUsd: spent, lastLatencyS, fits, horizon });
+    // The current model's cache is cold: it served earlier calls, but its last one is older than the cache lifetime, or a compaction reset it.
+    const since = lastCallAt.get(key(tier));
+    const cacheCold = s.turn > 0 && calledOnce.has(key(tier))
+      && (since === undefined || Date.now() - since >= (policy.cacheLifetimeMinutes[providerOf(key(tier))] ?? 0) * 60_000);
+    const d = decide(policy, advice, s, { current: tier, floor, floorRule, spentUsd: spent, lastLatencyS, cacheCold, fits, horizon });
     const prev = tier, from = key(tier), to = key(d.tier);
     if (to !== keyOf(ctx.model) && !(await pi.setModel(find(to, ctx)))) {
       ctx.ui.notify(`router: no API key for ${to}, staying on ${keyOf(ctx.model)}`, "warning");
@@ -147,7 +152,7 @@ export default function (pi: ExtensionAPI) {
     const r5 = (n: number) => +n.toFixed(5);
     pending = {
       session: ctx.sessionManager.getSessionId(), turn: s.turn, at, policyVersion: policy.version,
-      inputs: { ...s, taskText: undefined, floor, spentUsd: r5(spent), lastLatencyS,
+      inputs: { ...s, taskText: undefined, floor, spentUsd: r5(spent), lastLatencyS, cacheCold,
         cacheHitRate: Object.fromEntries(Object.keys(policy.cacheMinTokens).map((p) => [p, r5(hitRate(p))])) },
       advice, rule: d.rule, from, to, effort: d.effort,
       estimateUsd: { stay: r5(nextCall(prev)), switch: r5(nextCall(d.tier)),
@@ -189,6 +194,7 @@ export default function (pi: ExtensionAPI) {
       cacheSeen.set(m.provider, o);
     }
     lastCallAt.set(key, Date.now());
+    calledOnce.add(key);
     lastLatencyS = (Date.now() - turnStartedAt) / 1000;
     lastOutput = u.output || lastOutput;
     if (prefix > 0) s.prefixTokens = prefix;

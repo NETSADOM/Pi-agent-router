@@ -1,6 +1,6 @@
 {
-  "version": 8,
-  "_changes": "8 (11-12 Dec): NVIDIA + Google pool on free tiers (Gemini's free tier allows about 20 requests a day per model: too few for configuration A, enough for tier 2); list prices in 'prices'; a daily quota or billing error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
+  "version": 9,
+  "_changes": "9 (12 Dec, after the held-out runs, which used version 8): stepDown.whenCacheCold - when the current model's cache is cold (idle gap past cacheLifetimeMinutes, or a compaction) a step-down no longer waits for clean turns, as on the first call; the payback check and floors still apply. 8 (11-12 Dec): NVIDIA + Google pool on free tiers (Gemini's free tier allows about 20 requests a day per model: too few for configuration A, enough for tier 2); list prices in 'prices'; a daily quota or billing error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
   "_read_me": "Routing rules for Copperline's Pi router. Each rule has a _why. Tier 3 is the strongest model, tier 1 the cheapest. The decision engine only gives advice; these rules decide.",
   "models": {
     "3": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
@@ -45,9 +45,10 @@
   },
   "_why_first_call": "The first call picks the model from the task analysis, not from the model Pi was started with: nothing is cached yet, so a switch costs nothing then. Confident advice is followed (easy ticket: cheapest tier; hard: top tier); unsure advice starts on this middle tier. Floors in the ticket still force their tier. A wrong 'easy' guess is caught by the step-up rules.",
   "stepDown": {
-    "cleanTurnsInRow": 3
+    "cleanTurnsInRow": 3,
+    "whenCacheCold": true
   },
-  "_why_step_down": "Consider a cheaper model only after this many turns with no failed command and no failing tests (or after a call slower than latencyTargetSeconds).",
+  "_why_step_down": "Consider a cheaper model only after this many turns with no failed command and no failing tests (or after a call slower than latencyTargetSeconds). When the current model's cache is cold (no call for longer than its cache lifetime, or just after a compaction), there is nothing warm to lose: step down at once to the advised tier (the first-call tier if the advice is unsure), still only if it pays back over the next 5 calls and never below a floor.",
   "noSwitch": {
     "paybackCalls": 5
   },
