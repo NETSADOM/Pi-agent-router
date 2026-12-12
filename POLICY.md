@@ -7,12 +7,12 @@ This is the whole routing policy in plain words. The router reads the same rules
 | Tier | Model | Provider | List price per million tokens (input / cached input / output) |
 |---|---|---|---|
 | 3, strongest | Nemotron 3 Ultra 550B | NVIDIA | $0.50 / $0.10 / $2.15 |
-| 2, middle | Mistral Small | Mistral | $0.15 / $0.015 / $0.60 |
+| 2, middle | Gemini 3.1 Flash-Lite | Google | $0.25 / $0.025 / $1.50 |
 | 1, cheapest | Nemotron 3.5 Lightning 30B | NVIDIA | $0.05 / $0.01 / $0.16 |
 
 No other model is ever used. The strongest costs 10 times the cheapest for input and 13 times for output.
 
-We run on free tiers and pay nothing. The list prices are what the same tokens would cost on a paid key, and every cost in our records uses them. The NVIDIA prices are OpenRouter's prices for the same models; the Mistral price is Mistral's own. Both come from the price list built into Pi 1.8.0.
+We run on free tiers and pay nothing. The list prices are what the same tokens would cost on a paid key, and every cost in our records uses them. The NVIDIA prices are OpenRouter's prices for the same models; the Google price is Google's own. Both come from the price list built into Pi 1.8.0.
 
 ## Work that must stay on the strongest model
 
@@ -58,11 +58,11 @@ A switch throws away the provider's cache of the conversation, so the first call
 
 If no cheaper model is cheaper over those 5 calls, the router stays and only lowers the reasoning effort.
 
-Caches are assumed to last 5 minutes after the last call, and prompts under 1,024 tokens are assumed not to be cached; neither provider documents these numbers. After Pi compacts the conversation, every cache counts as cold.
+Caches are assumed to last 5 minutes after the last call (neither provider documents a lifetime). Google does not cache prompts under 4,096 tokens; for NVIDIA we assume 1,024. After Pi compacts the conversation, every cache counts as cold.
 
 ## Provider limits and failures
 
-- **Per-minute budget.** At most 40 requests a minute to each NVIDIA model and 50 a minute to Mistral (their free-tier limits, as we understand them). If a model has no requests left this minute, the router uses the nearest tier that does, never below a floor. If none does, it waits.
+- **Per-minute budget.** At most 40 requests a minute to each NVIDIA model and 5 a minute to the Google model (their free-tier limits; Google's free tier also has a daily cap of about 20 requests). If a model has no requests left this minute, the router uses the nearest tier that does, never below a floor. If none does, it waits.
 - **One-off errors.** After one failed call (for example a malformed tool call), the task continues on the same model.
 - **Hard errors.** After a hard error (bad key, model not found, rate limit) or two failures in a row, that model is avoided for 5 minutes. If the provider says a daily quota is used up, or that the account has no paid or free plan for it (402), it is avoided for the rest of the task. At most 2 recoveries per task.
 

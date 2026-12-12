@@ -1,10 +1,10 @@
 {
   "version": 8,
-  "_changes": "8 (11-12 Dec): NVIDIA + Mistral pool on free tiers (Gemini's free tier allows about 20 requests a day per model, too few for SWE-rebench); list prices in 'prices'; a daily quota error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
+  "_changes": "8 (11-12 Dec): NVIDIA + Google pool on free tiers (Gemini's free tier allows about 20 requests a day per model: too few for configuration A, enough for tier 2); list prices in 'prices'; a daily quota or billing error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
   "_read_me": "Routing rules for Copperline's Pi router. Each rule has a _why. Tier 3 is the strongest model, tier 1 the cheapest. The decision engine only gives advice; these rules decide.",
   "models": {
     "3": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
-    "2": "mistral/mistral-small-latest",
+    "2": "google/gemini-3.1-flash-lite",
     "1": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
   },
   "pinnedModel": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
@@ -59,11 +59,11 @@
     "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b": {
       "requestsPerMinute": 40
     },
-    "mistral/mistral-small-latest": {
-      "requestsPerMinute": 50
+    "google/gemini-3.1-flash-lite": {
+      "requestsPerMinute": 5
     }
   },
-  "_why_limits": "Never send a model more than it can take. NVIDIA's hosted endpoints (build.nvidia.com) allow about 40 requests per minute per key on the free tier, and Mistral's free Experiment plan about 1 request per second: both our assumptions from the providers' consoles, not API documentation. When a model has no requests left this minute, the router uses the nearest tier that does (never below a floor); if none does, it waits for a slot. A daily-quota error removes the model for the rest of the task.",
+  "_why_limits": "Never send a model more than it can take. NVIDIA's hosted endpoints (build.nvidia.com) allow about 40 requests per minute per key on the free tier: our assumption, not in NVIDIA's API docs. Google's free tier: 5 requests per minute per model (observed 9 Dec) and a daily cap (about 20 a day reported for current models; Google does not publish it). When a model has no requests left this minute, the router uses the nearest tier that does (never below a floor); if none does, it waits for a slot. A daily-quota error removes the model for the rest of the task.",
   "subtasks": {
     "easy": 1,
     "normal": 2,
@@ -72,17 +72,17 @@
   "_why_subtasks": "A delegated sub-task starts in a fresh context with only its written spec, so there is no warm cache to lose. The tier comes from the difficulty the agent states, raised to any floor that applies.",
   "cacheLifetimeMinutes": {
     "nvidia": 5,
-    "mistral": 5
+    "google": 5
   },
-  "_why_cache": "How long a provider keeps a prefix cached after its last use. Neither NVIDIA's hosted endpoints nor Mistral document a lifetime: 5 minutes is our assumption for both. NVIDIA reported cached tokens in our runs (observed 9 Dec); Mistral lists a cached-input price. Checked against the cached tokens reported in every decision record.",
+  "_why_cache": "How long a provider keeps a prefix cached after its last use. Neither NVIDIA's hosted endpoints nor Google's implicit cache document a lifetime: 5 minutes is our assumption for both. NVIDIA reported cached tokens in our runs (observed 9 and 12 Dec). Checked against the cached tokens reported in every decision record.",
   "cacheMinTokens": {
     "nvidia": 1024,
-    "mistral": 1024
+    "google": 4096
   },
-  "_why_cache_min": "Below this prefix size a provider is assumed not to cache. Neither documents a minimum: 1,024 tokens is our assumption (NVIDIA reported 2,112 cached tokens on a short prompt).",
+  "_why_cache_min": "Below this prefix size a provider does not cache. Google: 4,096 tokens for Gemini 3.x (documented). NVIDIA: not documented; 1,024 is our assumption (it reported 2,112 cached tokens on a short prompt).",
   "cacheHitPrior": {
     "nvidia": 0.5,
-    "mistral": 0.5
+    "google": 0.5
   },
   "_why_cache_prior": "Share of a warm prefix expected to come from cache before this session has any data. After the first call that could hit the cache, the router uses the share the provider actually reported (cached tokens / prefix tokens). Compaction makes every cache cold.",
   "providerFixes": {
@@ -101,10 +101,10 @@
       "cacheRead": 0.1,
       "cacheWrite": 0
     },
-    "mistral/mistral-small-latest": {
-      "input": 0.15,
-      "output": 0.6,
-      "cacheRead": 0.015,
+    "google/gemini-3.1-flash-lite": {
+      "input": 0.25,
+      "output": 1.5,
+      "cacheRead": 0.025,
       "cacheWrite": 0
     },
     "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b": {
@@ -114,5 +114,5 @@
       "cacheWrite": 0
     }
   },
-  "_why_prices": "List prices in USD per million tokens, used for every estimate, receipt and result. We run on free tiers and pay $0, so Pi's catalog shows $0 for NVIDIA. The NVIDIA models' prices are OpenRouter's prices for the same models (Pi 1.8.0 catalog, openrouter.json: nemotron-3-ultra-550b-a55b, nemotron-3.5-lightning); Mistral Small is Mistral's own price (Pi 1.8.0 catalog, mistral.json). The strongest model costs 10x the cheapest on input and 13x on output."
+  "_why_prices": "List prices in USD per million tokens, used for every estimate, receipt and result. We run on free tiers and pay $0, so Pi's catalog shows $0 for NVIDIA. The NVIDIA models' prices are OpenRouter's prices for the same models (Pi 1.8.0 catalog, openrouter.json: nemotron-3-ultra-550b-a55b, nemotron-3.5-lightning); Gemini 3.1 Flash-Lite is Google's price (Pi 1.8.0 catalog, google.json). The strongest model costs 10x the cheapest on input and 13x on output."
 }

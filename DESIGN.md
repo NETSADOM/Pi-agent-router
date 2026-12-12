@@ -75,12 +75,12 @@ The estimate is logged in `estimateUsd.stay`, `estimateUsd.switch` and `estimate
 - staying costs 3,000 token-equivalents;
 - switching to a model at one fifth of the price costs 60,000 × 1.25 ÷ 5 = 15,000.
 
-Our `horizon` makes the same comparison over 5 calls. Our pool's providers charge no cache-write premium (NVIDIA and Mistral list `cacheWrite` 0), so the rebuild costs the full input price, not 1.25×. The cheap moments to switch are the ones where the cache is already cold: the first call, after an idle gap longer than the lifetime, after compaction, and at a sub-task.
+Our `horizon` makes the same comparison over 5 calls. Our pool's providers charge no cache-write premium (NVIDIA and Google list `cacheWrite` 0), so the rebuild costs the full input price, not 1.25×. The cheap moments to switch are the ones where the cache is already cold: the first call, after an idle gap longer than the lifetime, after compaction, and at a sub-task.
 
 **Is changing effort cheaper than changing model?**
 - **Our design:** a change of effort keeps the model, so the router prefers it when no switch pays back.
 - **What we observed:** on Gemini (9 December runs) a change of `thinkingLevel` did not stop later calls from reporting cached tokens.
-- **Our pool:** NVIDIA and Mistral do not document cache behaviour across effort changes. Our records hold `effort` and `actual.cacheRead` for every call, so the question can be answered from the held-out traces; see RESULTS.md.
+- **Our pool:** NVIDIA does not document cache behaviour across effort changes. Our records hold `effort` and `actual.cacheRead` for every call, so the question can be answered from the held-out traces; see RESULTS.md.
 
 ## Signals from the run
 
@@ -98,7 +98,7 @@ After a step-up the counters reset, so the stronger model is judged on its own r
 
 What a switch loses, and how the plugin handles it:
 - **Thinking blocks.** Pi drops another model's thinking blocks after a switch (`pi-ai` `transform-messages.js`). The plugin leaves this alone.
-- **Gemini thought signatures.** Gemini 3 rejects tool-call history without them (observed: `400 … missing a thought_signature`). Only for Gemini 3+, only after a switch and only when `providerFixes.geminiSignaturePlaceholder` is true, the plugin adds Google's documented placeholder in `before_provider_request` and logs `provider_fix`. It is the one place the plugin edits a request. Our final pool has no Gemini model, so it never fires there.
+- **Gemini thought signatures.** Gemini 3 rejects tool-call history without them (observed: `400 … missing a thought_signature`). Only for Gemini 3+, only after a switch and only when `providerFixes.geminiSignaturePlaceholder` is true, the plugin adds Google's documented placeholder in `before_provider_request` and logs `provider_fix`. It is the one place the plugin edits a request. In the final pool it fires only when a task returns to Gemini 3.1 Flash-Lite (tier 2) after another model.
 - **Compaction.** Pi's compaction replaces the history with a summary. The plugin treats `session_compact` as a cache reset: it clears its warm-cache state, reads the new context size and decides again on cold prices. It does not change Pi's compaction settings.
 - **Assembling context.** The plugin assembles context only for a sub-task's spec. Everything else is Pi's own context management.
 

@@ -22,7 +22,7 @@ TRP2 Week 1. A Pi extension that picks the model and reasoning effort for every 
 | Tier | Model | List price per million tokens (input / output) |
 |---|---|---|
 | 3, and configuration A | NVIDIA Nemotron 3 Ultra 550B | $0.50 / $2.15 |
-| 2 | Mistral Small | $0.15 / $0.60 |
+| 2 | Google Gemini 3.1 Flash-Lite | $0.25 / $1.50 |
 | 1, and configuration B | NVIDIA Nemotron 3.5 Lightning | $0.05 / $0.16 |
 
 We paid $0; every cost is at list price.
