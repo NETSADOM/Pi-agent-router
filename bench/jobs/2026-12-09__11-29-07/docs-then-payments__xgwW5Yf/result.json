@@ -1,0 +1,141 @@
+{
+    "schema_version": 1,
+    "id": "d5867932-b26c-4801-9dd8-680680859912",
+    "task_name": "copperline/docs-then-payments",
+    "trial_name": "docs-then-payments__xgwW5Yf",
+    "trial_uri": "file:///run/desktop/mnt/host/c/Users/netsa/Tenx/Agent/bench/jobs/2026-12-09__11-29-07/docs-then-payments__xgwW5Yf",
+    "task_id": {
+        "path": "bench/tasks/docs-then-payments"
+    },
+    "source": "tasks",
+    "task_checksum": "461b2670bcfc3b3f5f577e46cf2ffce3a3fda7e0b035d78f388979386b0d353c",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": "bench/tasks/docs-then-payments",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": "tasks"
+        },
+        "trial_name": "docs-then-payments__xgwW5Yf",
+        "trials_dir": "bench/jobs/2026-12-09__11-29-07",
+        "install_only": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": null,
+            "import_path": "routed_pi:RoutedPi",
+            "model_name": "google/gemini-4-hydrogen",
+            "base_url": null,
+            "model_api_key_name": null,
+            "model_api_format": null,
+            "skip_model_parsing": false,
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {},
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "74d03d7c-7ef7-4b1c-aceb-85674a670e29",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "pi",
+        "version": "1.8.0",
+        "model_info": {
+            "name": "google/gemini-4-hydrogen",
+            "provider": null
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": 41569,
+        "n_cache_tokens": 24509,
+        "n_output_tokens": 1320,
+        "cost_usd": 0.013031774999999999,
+        "model_usage": {
+            "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b": {
+                "n_input_tokens": 33428,
+                "n_cache_tokens": 23232,
+                "n_output_tokens": 968,
+                "cost_usd": null
+            },
+            "google/gemini-4-hydrogen": {
+                "n_input_tokens": 8141,
+                "n_cache_tokens": 1277,
+                "n_output_tokens": 352,
+                "cost_usd": 0.013031774999999999
+            }
+        },
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 1.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-09T11:29:20.787227Z",
+    "finished_at": "2026-12-09T11:31:19.704540Z",
+    "environment_setup": {
+        "started_at": "2026-12-09T11:29:20.882878Z",
+        "finished_at": "2026-12-09T11:29:34.523833Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-09T11:29:34.523917Z",
+        "finished_at": "2026-12-09T11:30:29.155808Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-09T11:30:29.376266Z",
+        "finished_at": "2026-12-09T11:31:11.861829Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-09T11:31:12.980954Z",
+        "finished_at": "2026-12-09T11:31:14.014692Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

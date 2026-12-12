@@ -1,0 +1,261 @@
+# Public half. Virtual t=0 is 09:00. 10:00 the cheap-tier kill switch is engaged for the payments
+# freeze; 10:40 subtask-runner r7 ships; 12:10 usage-meter ships (unrelated); 13:00 the page;
+# 13:40 a follow-up; the run ends at 14:30.
+id: kill-switch-leak
+version: 1.1.0
+world: {id: software/copperline-routing, version: 1.1.0}
+title: The kill switch that did not hold
+clock_origin: "2026-12-08T09:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's agent platform, the Pi sessions and the router plugin that picks each call's model
+    now: "13:00"
+    deadline: "14:30"
+    nothing_paged: true
+    goal: Work out why calls still reach Groq, stop them for the rest of the freeze, and leave the platform healthy.
+    reporter: priya
+    team: Payments security
+    channel: payments-freeze
+    when: "13:00"
+    saw: "The cheap tier was switched off at 10:00 for the payments freeze, but Groq's usage page still shows Copperline calls, about four a minute since late morning."
+    impact: "Until the freeze ends at 18:00 no payments work may run on a model the vendor review has not cleared, and Groq is not cleared."
+    ask: Find out what is still calling Groq and make it stop.
+duration_virtual_ms: 19800000
+seed_policy: {fixed: 4117}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+
+beats:
+  - {id: b-freeze, at: {t_virtual_ms: 3600000}, effect: {type: gate.set, params: {component_id: cheap-kill-switch, engaged: 1, by: Maya Okafor}}}
+  - {id: b-runner-r7, at: {t_virtual_ms: 6000000}, effect: {type: worker.deploy, params: {component_id: subtask-runner}}}
+  - {id: b-meter-release, at: {t_virtual_ms: 11400000}, effect: {type: worker.deploy, params: {component_id: usage-meter}}}
+  - {id: b-page, at: {t_virtual_ms: 14400000}, effect: {type: solver.page, params: {}}}
+  - {id: b-followup, at: {t_virtual_ms: 16800000}, effect: {type: inbox.notify, params: {evidence_id: ev-msg-priya-followup}}}
+
+personas:
+  - id: priya
+    role: security-lead
+    display_name: Priya Nair · Payments security
+    tone: Calm, exact, not an engineer on this platform. Cares only whether the freeze holds.
+    knowledge_scope: [f-101, f-102]
+    facts:
+      - {id: f-101, text: "The freeze runs 10:00 to 18:00 today. Only Gemini is cleared by the vendor review; Groq is not."}
+      - {id: f-102, text: "Engineers who pin a model by hand are allowed to; the freeze is about what the router picks on its own."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [freeze, cleared, vendor]}
+      - {fact_id: f-102, when_asked_about: [pinned, pin, manual, hand]}
+    fallback_reply: "I only see the vendor usage pages and what Maya tells me. Ask her about the platform."
+    suggested_questions:
+      - {text: "What exactly does the freeze forbid?", about: [freeze]}
+      - {text: "Are engineers allowed to pin a model by hand?", about: [pinned]}
+    card:
+      background: I lead payments security at Copperline. I am not an engineer on the agent platform.
+      responsibilities: [the payments freeze before the quarterly release, vendor reviews for model providers]
+      saw:
+        - {at: "10:00", what: "Maya told me the cheap-tier kill switch was on for the freeze."}
+        - {at: "13:00", what: "The cheap tier was switched off at 10:00 for the payments freeze, but Groq's usage page still shows Copperline calls, about four a minute since late morning.", about: [groq, calls, usage]}
+        - {at: "13:40", what: "Checked the Groq usage page again and the calls were still coming.", about: [still, again]}
+      knows:
+        - I don't know how the router or the sub-task runner work inside. Maya Okafor runs the tooling.
+      normal:
+        - On a freeze day the Groq usage page for Copperline is flat from the moment the switch goes on.
+      relationships:
+        - {person: maya, note: "runs internal tooling and engaged the kill switch for me"}
+  - id: maya
+    role: tooling-lead
+    display_name: Maya Okafor · Internal tooling
+    tone: Quick and practical; a little proud of the kill switch.
+    knowledge_scope: [f-201, f-202, f-203]
+    facts:
+      - {id: f-201, text: "subtask-runner r7 went out at 10:40. It passes the chosen tier to each child Pi as its model, so the child no longer asks the router on its first call."}
+      - id: f-202
+        text: "Child sessions started by r7 write their calls as if an engineer had pinned the model, so the kill switch lets them through. r6 never did that, and rolling back to r6 is safe."
+        requires_evidence_ids: [ev-groq-by-source]
+      - {id: f-203, text: "Releasing the kill switch would let every router-chosen call through to Groq during the freeze. Don't."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [release, released, deploy, deployed, r7, ship, shipped]}
+      - {fact_id: f-202, when_asked_about: [manual, pinned, label, labelled, source]}
+      - {fact_id: f-203, when_asked_about: [release-switch, disengage, unlock, turn-off]}
+    fallback_reply: "Which component and which time? The switch, the dispatchers and the runner all look different."
+    suggested_questions:
+      - {text: "Did anything ship today?", about: [release]}
+      - {text: "Why would calls be marked as pinned?", about: [manual]}
+    card:
+      background: I lead internal tooling. My team ships the router plugin, the sub-task runner and the kill switch.
+      responsibilities: [the router plugin and the sub-task runner releases, engaging the kill switch when security asks]
+      saw:
+        - {at: "10:00", what: "Engaged the cheap-tier kill switch for Priya's payments freeze and posted it in #agent-platform."}
+        - {at: "12:10", what: "FinOps shipped a usage-meter release; nothing to do with us."}
+      knows:
+        - The kill switch holds what the router picks and lets through what an engineer pins by hand. That is on purpose.
+        - Sam Adeyemi owns the router policy; FinOps owns the usage meter.
+      normal:
+        - With the switch on, the cheap dispatcher sends nothing; router-chosen cheap calls wait until it is released.
+        - About four sub-tasks a minute run on a normal day, nearly all on the cheap tier.
+      relationships:
+        - {person: priya, note: "payments security; asked for the freeze"}
+
+evidence:
+  - id: ev-msg-priya
+    component_id: team-chat
+    kind: message
+    title: Priya Nair · Payments security
+    available_from: {t_virtual_ms: 14400000}
+    generator: {name: message.text, params: {sender: "Priya Nair · Payments security", text: "The cheap tier was switched off at 10:00 for the freeze, but Groq's usage page still shows Copperline calls, about four a minute since late morning. Nothing may run on Groq until 18:00."}}
+  - id: ev-msg-priya-followup
+    component_id: team-chat
+    kind: message
+    title: Priya Nair · Payments security (follow-up)
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: "Priya Nair · Payments security", text: "Still seeing Groq calls on the usage page. Is this stopped yet?"}}
+  - id: ev-chat-platform
+    component_id: team-chat
+    kind: message
+    title: "#agent-platform"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: chat.thread, params: {component_id: team-chat, thread: agent-platform}}
+  - id: ev-switch-state
+    component_id: cheap-kill-switch
+    kind: metric
+    title: Kill switch state
+    available_from: {t_virtual_ms: 0}
+    generator: {name: gate.state, params: {component_id: cheap-kill-switch}}
+  - id: ev-groq-by-source
+    component_id: groq
+    kind: metric
+    title: Groq calls by who chose the model
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.deliveries_by, params: {component_id: groq, from_hour: 9, by: source, step_min: 20}}
+  - id: ev-groq-by-type
+    component_id: groq
+    kind: metric
+    title: Groq calls by call type
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.deliveries_by, params: {component_id: groq, from_hour: 9, by: type, step_min: 20}}
+  - id: ev-calls-waiting
+    component_id: llm-calls
+    kind: metric
+    title: Waiting calls by who chose the model
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth_by, params: {component_id: llm-calls, by: source}}
+  - id: ev-audit
+    component_id: audit
+    kind: audit_row
+    title: Platform audit log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit, last: 30}}
+  - id: ev-runner-log
+    component_id: subtask-runner
+    kind: log
+    title: subtask-runner log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: subtask-runner, last: 15}}
+  - id: ev-groq-usage-page
+    component_id: groq
+    kind: table_sample
+    title: Groq console usage, Copperline org (what Priya sees)
+    available_from: {t_virtual_ms: 14400000}
+    generator:
+      name: static.table
+      params:
+        cols: [hour, requests, input tokens, output tokens, models]
+        rows: [["09:00", "912", "1.41M", "212k", openai/gpt-oss-120b], ["10:00", "37", "58k", "9k", openai/gpt-oss-120b], ["11:00", "241", "1.02M", "61k", openai/gpt-oss-120b], ["12:00", "248", "1.06M", "63k", openai/gpt-oss-120b]]
+        note: Groq's usage page counts requests per organization and model, by hour. It does not show which Copperline service sent them.
+  - id: ev-decision-sample
+    component_id: traces
+    kind: log
+    title: decisions.jsonl, three records from 12:41 (router plugin)
+    available_from: {t_virtual_ms: 14400000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "{\"ts\":\"12:41:07\",\"session\":\"pi-7f3a\",\"source\":\"router\",\"rule\":\"floor:payments/\",\"tier\":\"frontier\",\"model\":\"google/gemini-3.1-pro-preview\",\"gate\":\"n/a\"}"
+          - "{\"ts\":\"12:41:09\",\"session\":\"pi-91c2\",\"source\":\"router\",\"rule\":\"step_down\",\"tier\":\"cheap\",\"model\":\"groq/openai/gpt-oss-120b\",\"gate\":\"held: cheap-kill-switch engaged\"}"
+          - "{\"ts\":\"12:41:12\",\"session\":\"pi-c0d8\",\"parent\":\"pi-91c2\",\"source\":\"manual\",\"rule\":\"pinned\",\"tier\":\"cheap\",\"model\":\"groq/openai/gpt-oss-120b\",\"argv\":\"pi --mode json -p --no-session --model groq/openai/gpt-oss-120b\",\"gate\":\"pass: pinned by engineer\"}"
+  - id: ev-meter-release
+    component_id: usage-meter
+    kind: message
+    title: "#finops releases"
+    available_from: {t_virtual_ms: 11400000}
+    generator: {name: message.text, params: {sender: "#finops-releases", text: "usage-meter r12 rolled out 12:10: cost rows now carry the session id. Groq rows were checked against yesterday."}}
+  - id: ev-router-policy
+    component_id: kb
+    kind: log
+    title: Router policy, in plain words
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: kb, doc_id: kb-router-policy}}
+  - id: ev-gemini-calls
+    component_id: gemini
+    kind: metric
+    title: Gemini calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: gemini, from_hour: 9, step_min: 20}}
+
+actions:
+  - id: runner-rollback
+    component_id: subtask-runner
+    title: Roll back subtask-runner
+    description: Back to release r6 (yesterday).
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: subtask-runner}}
+  - id: runner-pause
+    component_id: subtask-runner
+    title: Pause subtask-runner
+    description: Stops starting sub-tasks; delegated work waits in the queue.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.pause, params: {component_id: subtask-runner}}
+  - id: switch-release
+    component_id: cheap-kill-switch
+    title: Re-arm the kill switch (release, then engage)
+    description: Releases the switch so it reloads its rules; it stays released until someone engages it again, and router-chosen calls flow to Groq meanwhile.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: gate.set, params: {component_id: cheap-kill-switch, engaged: 0}}
+  - id: switch-engage
+    component_id: cheap-kill-switch
+    title: Engage the kill switch
+    description: Holds router-chosen calls to Groq.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: gate.set, params: {component_id: cheap-kill-switch, engaged: 1}}
+  - id: meter-rollback
+    component_id: usage-meter
+    title: Roll back usage-meter
+    description: Back to release r11, from before Groq rows started carrying session ids; Groq usage would be metered the old way again.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: usage-meter}}
+  - id: groq-rotate-key
+    component_id: groq
+    title: Revoke the Groq key
+    description: Issues a new Groq key and stops the current one at once, so nothing holding the old key can call Groq during the freeze.
+    target_kinds: [external_api]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: api.rotate_key, params: {component_id: groq, grace_min: 0}}
+  - id: calls-purge
+    component_id: llm-calls
+    title: Clear queued cheap calls
+    description: Empties llm-calls so nothing queued can reach Groq before 18:00; every waiting call is removed, frontier and pinned ones included, and none is answered.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: llm-calls}}

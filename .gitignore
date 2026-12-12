@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+node_modules/
+.env
+.env.*
+# Sim Hours authoring skills (provided by the program, not our work)
+simhours-scenario-author/
+simhours-world-author/

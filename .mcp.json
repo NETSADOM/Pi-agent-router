@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "swan-author": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://swan.10academy.org/api/mcp/author"]
+    }
+  }
+}

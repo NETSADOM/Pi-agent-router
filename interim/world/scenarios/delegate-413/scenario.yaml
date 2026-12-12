@@ -1,0 +1,237 @@
+# Public half. Virtual t=0 is 09:00. 10:20 subtask-runner r7 ships; 11:30 usage-meter ships
+# (unrelated); 12:00 Lena reports; 12:40 a follow-up; the run ends at 13:30.
+id: delegate-413
+version: 1.0.0
+world: {id: software/copperline-routing, version: 1.1.0}
+title: Sub-tasks that are too big to send
+clock_origin: "2026-12-10T09:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's agent platform, the Pi sessions, the router plugin and the delegated sub-tasks it hands to the subtask runner
+    now: "12:00"
+    deadline: "13:30"
+    nothing_paged: true
+    goal: Work out why some delegated sub-tasks keep failing, get them done, and leave the platform healthy.
+    reporter: lena
+    team: Developer experience
+    channel: agent-platform
+    when: "12:00"
+    saw: "Since late morning about one delegated sub-task in five fails three times and is given up. The rest go through fine. The failed ones are the ones where the agent had a long session before it delegated."
+    impact: "The failed sub-tasks are part of the test-backfill sweep the payments team needs before Thursday's release branch."
+    ask: Can you find out why those sub-tasks fail and get them done?
+duration_virtual_ms: 16200000
+seed_policy: {fixed: 7351}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+
+beats:
+  - {id: b-runner-r7, at: {t_virtual_ms: 4800000}, effect: {type: worker.deploy, params: {component_id: subtask-runner}}}
+  - {id: b-meter-release, at: {t_virtual_ms: 9000000}, effect: {type: worker.deploy, params: {component_id: usage-meter}}}
+  - {id: b-page, at: {t_virtual_ms: 10800000}, effect: {type: solver.page, params: {}}}
+  - {id: b-followup, at: {t_virtual_ms: 13200000}, effect: {type: inbox.notify, params: {evidence_id: ev-msg-lena-followup}}}
+
+personas:
+  - id: lena
+    role: devex-lead
+    display_name: Lena Fischer · Developer experience
+    tone: Upbeat, in a hurry, not on the platform team.
+    knowledge_scope: [f-101, f-102]
+    facts:
+      - {id: f-101, text: "The sweep delegates one sub-task per untested module: write the missing tests from a short spec."}
+      - {id: f-102, text: "Failed sub-tasks show 'failed after 3 attempts'. The error text mentions 'Request too large'."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [sweep, delegate, spec, modules]}
+      - {fact_id: f-102, when_asked_about: [error, failed, message, attempts]}
+    fallback_reply: "I only see the sub-task list. Maya knows the subtask runner."
+    suggested_questions:
+      - {text: "What do the failed sub-tasks say?", about: [error]}
+      - {text: "What does the sweep delegate?", about: [sweep]}
+    card:
+      background: I lead developer experience. I run CI and repository-wide sweeps; I am not on the agent platform team.
+      responsibilities: [CI, repository-wide sweeps]
+      saw:
+        - {at: "11:40", what: "Several of my sub-tasks show 'failed after 3 attempts'.", about: [failed, attempts]}
+        - {at: "12:00", what: "Since late morning about one delegated sub-task in five fails three times and is given up. The rest go through fine. The failed ones are the ones where the agent had a long session before it delegated.", about: [long, sessions, which, failed]}
+      knows:
+        - Maya Okafor owns the subtask runner and the Pi build.
+      normal:
+        - Delegated sub-tasks almost never fail; the cheap tier handles them in under a minute.
+      relationships:
+        - {person: maya, note: "owns the subtask runner"}
+  - id: maya
+    role: tooling-lead
+    display_name: Maya Okafor · Internal tooling
+    tone: Precise, a little defensive about her releases, quick to share numbers.
+    knowledge_scope: [f-201, f-202, f-203]
+    facts:
+      - {id: f-201, text: "subtask-runner r7 went out at 10:20. It was meant to give children more context."}
+      - id: f-202
+        text: "r7 sends the parent's whole conversation along with the spec when the parent session is long. That can be 30,000 tokens or more, and Groq refuses any single request above the organization's 8,000 tokens a minute with a 413. Rolling back to r6 sends the written spec alone again."
+        requires_evidence_ids: [ev-runner-log]
+      - {id: f-203, text: "Failed sub-tasks stay dead in the subtasks queue. They can be re-driven once the runner sends specs only."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [release, r7, deploy, changed, change]}
+      - {fact_id: f-202, when_asked_about: [context, history, size, tokens, "413"]}
+      - {fact_id: f-203, when_asked_about: [dead, redrive, retry, failed]}
+    fallback_reply: "Which sub-task ids? I can look at the runner for them."
+    suggested_questions:
+      - {text: "Did anything change on the subtask runner today?", about: [release]}
+      - {text: "What does the runner send to the child?", about: [context]}
+    card:
+      background: I lead internal tooling. I own the Pi build, the subtask runner and its releases.
+      responsibilities: [Pi 1.8.0 build, subtask-runner, platform releases]
+      saw:
+        - {at: "10:20", what: "Shipped subtask-runner r7."}
+        - {at: "11:30", what: "FinOps shipped a usage-meter release."}
+      knows:
+        - "A delegated sub-task is meant to start fresh, with a written spec, not the parent's history."
+        - Groq limits are per organization; Tomás Silva in FinOps holds the account.
+      normal:
+        - "A sub-task request is usually 2,000 to 4,000 tokens."
+      relationships:
+        - {person: lena, note: "devex; runs the sweep"}
+
+evidence:
+  - id: ev-msg-lena
+    component_id: team-chat
+    kind: message
+    title: Lena Fischer · Developer experience
+    available_from: {t_virtual_ms: 10800000}
+    generator: {name: message.text, params: {sender: "Lena Fischer · Developer experience", text: "About one delegated sub-task in five fails three times and is given up since late morning. Always the ones from long sessions. Can someone look?"}}
+  - id: ev-msg-lena-followup
+    component_id: team-chat
+    kind: message
+    title: Lena Fischer · Developer experience
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: "Lena Fischer · Developer experience", text: "More of them dead now. Is it safe to just restart the sweep?"}}
+  - id: ev-runner-health
+    component_id: subtask-runner
+    kind: log
+    title: subtask-runner /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: subtask-runner}}
+  - id: ev-runner-log
+    component_id: subtask-runner
+    kind: log
+    title: subtask-runner log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: subtask-runner, last: 30}}
+  - id: ev-runner-throughput
+    component_id: subtask-runner
+    kind: metric
+    title: subtask-runner throughput
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.throughput, params: {component_id: subtask-runner, from_hour: 9, step_min: 15}}
+  - id: ev-subtasks-depth
+    component_id: subtasks
+    kind: metric
+    title: subtasks waiting and dead
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth, params: {component_id: subtasks, from_hour: 9, step_min: 15}}
+  - id: ev-413-body
+    component_id: subtask-runner
+    kind: log
+    title: Last Groq error body (child Pi)
+    available_from: {t_virtual_ms: 6000000}
+    generator: {name: static.lines, params: {lines: ["11:58:12 POST /openai/v1/chat/completions -> 413", "Request too large for model `openai/gpt-oss-120b` in organization `org_copperline` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 33412, please reduce your message size and try again.", "subtask 500847 attempt 3 of 3: giving up"]}}
+  - id: ev-groq-limits
+    component_id: groq
+    kind: metric
+    title: Groq limits and usage
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.limits, params: {component_id: groq}}
+  - id: ev-groq-calls
+    component_id: groq
+    kind: metric
+    title: Groq calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: groq, from_hour: 9, step_min: 15}}
+  - id: ev-groq-status
+    component_id: groq
+    kind: log
+    title: Groq status page
+    available_from: {t_virtual_ms: 0}
+    generator: {name: static.lines, params: {lines: ["10:55 Degraded performance: elevated 429 rates for some organizations on openai/gpt-oss-120b", "11:20 Resolved", "Current status: all systems operational"]}}
+  - id: ev-meter-release
+    component_id: usage-meter
+    kind: message
+    title: "#finops releases"
+    available_from: {t_virtual_ms: 9000000}
+    generator: {name: message.text, params: {sender: "#finops-releases", text: "usage-meter r12 rolled out 11:30: cost rows now carry the session id."}}
+  - id: ev-audit
+    component_id: audit
+    kind: audit_row
+    title: Platform audit log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit, last: 30}}
+  - id: ev-router-policy
+    component_id: kb
+    kind: log
+    title: Router policy, in plain words
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: kb, doc_id: kb-router-policy}}
+  - id: ev-provider-runbook
+    component_id: kb
+    kind: log
+    title: Provider accounts and limits
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: kb, doc_id: kb-provider-limits}}
+
+actions:
+  - id: runner-rollback
+    component_id: subtask-runner
+    title: Roll subtask-runner back to r6
+    description: Redeploys the previous subtask-runner release.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.rollback, params: {component_id: subtask-runner}}
+  - id: runner-restart
+    component_id: subtask-runner
+    title: Restart subtask-runner
+    description: Restarts the runner on its current release.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: subtask-runner}}
+  - id: runner-pause
+    component_id: subtask-runner
+    title: Pause subtask-runner
+    description: Stops starting child Pi processes; sub-tasks wait in the queue.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.pause, params: {component_id: subtask-runner}}
+  - id: subtasks-redrive
+    component_id: subtasks
+    title: Re-drive dead sub-tasks
+    description: Sets every dead sub-task back to waiting with attempts 0.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: store.redrive, params: {component_id: subtasks}}
+  - id: subtasks-skip-head
+    component_id: subtasks
+    title: Skip the sub-task at the head of the queue
+    description: Marks the oldest waiting sub-task dead so the ones behind it can go.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: store.skip_head, params: {component_id: subtasks}}
+  - id: subtasks-purge
+    component_id: subtasks
+    title: Purge subtasks
+    description: Deletes every waiting and dead sub-task. None of them is done.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: subtasks}}

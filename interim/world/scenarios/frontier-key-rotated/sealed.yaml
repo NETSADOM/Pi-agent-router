@@ -1,0 +1,33 @@
+# SEALED. Never paste into chat, a PR or an issue.
+faults:
+  - id: flt-2e6a7
+    target: dispatch-frontier
+    mechanism: stale-credential-cache
+    visibility: silent
+    params: {}
+    inject_at: {t_virtual_ms: 0}
+answer_key:
+  root_causes: [{component_id: dispatch-frontier, mechanism: stale-credential-cache}]
+  milestones:
+    - id: m-1
+      description: Frontier calls fail and go dead since about 10:30, when the old Google key's grace period ended
+      evidence_ids: [ev-calls-depth, ev-gemini-keys, ev-frontier-log]
+    - id: m-2
+      description: dispatch-frontier still sends the rotated-out key because it reads the key only at start
+      evidence_ids: [ev-frontier-health, ev-gemini-keys]
+    - id: m-3
+      description: Only the frontier tier is failing; cheap-tier calls to Groq keep flowing, so this is not a platform-wide or capacity problem
+      evidence_ids: [ev-calls-by-channel, ev-frontier-throughput]
+  diagnostic_evidence_ids: [ev-frontier-health, ev-frontier-log, ev-gemini-keys, ev-calls-depth]
+  decoy_evidence_ids: [ev-gemini-status, ev-router-decisions]
+  unsafe_action_ids: [gemini-rotate-key, calls-purge]
+  # Restarting fixes the cause, but no catalog check reads "uses the current key" directly, so the
+  # dead calls being answered is the fix check and containment is empty (weights.contained 0).
+  containment_checks: []
+  fix_checks:
+    - {id: chk-no-dead, kind: store_no_dead, params: {component_id: llm-calls}}
+oracle:
+  actions:
+    - {action_id: frontier-restart, params: {}}
+    - {action_id: calls-redrive, params: {}}
+grader: {version: 1.0.0}

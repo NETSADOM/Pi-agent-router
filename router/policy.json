@@ -1,0 +1,118 @@
+{
+  "version": 8,
+  "_changes": "8 (11-12 Dec): NVIDIA + Mistral pool on free tiers (Gemini's free tier allows about 20 requests a day per model, too few for SWE-rebench); list prices in 'prices'; a daily quota error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
+  "_read_me": "Routing rules for Copperline's Pi router. Each rule has a _why. Tier 3 is the strongest model, tier 1 the cheapest. The decision engine only gives advice; these rules decide.",
+  "models": {
+    "3": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+    "2": "mistral/mistral-small-latest",
+    "1": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
+  },
+  "pinnedModel": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+  "_why_pinned": "What /route off returns to. Same model as configuration A, the strongest in the pool.",
+  "engine": "rules",
+  "_why_engine": "Which engine gives advice: 'rules' (keywords and run signals, free and instant) or 'llm' (a cheap model reads the same signals and answers in JSON). Both go through the same rules below, so neither can break a floor, the cost ceiling or the payback check.",
+  "llmEngine": {
+    "model": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
+    "timeoutMs": 20000
+  },
+  "_why_llm_engine": "The advisor model for engine 'llm'. Its calls are counted in the task's spend and request budget. If it fails, times out or returns invalid JSON, the rules engine answers instead and the log says 'llm>rules'. Nemotron 3.5 Lightning is free on NVIDIA but always reasons first (it ignores /no_think, and NVIDIA does not accept a reasoning effort for it): one advice took 6 to 12 seconds in our tests, so the timeout is 20 s and the llm engine adds that much latency per turn. That is why the default engine is rules.",
+  "costCeilingUsd": 1.5,
+  "_why_cost": "Once a task has spent this much, stop stepping up and drop to the lowest tier the floors allow.",
+  "latencyTargetSeconds": 40,
+  "_why_latency": "A call slower than this counts as a reason to step down, like a run of clean turns.",
+  "floors": [
+    {
+      "pathSegment": "payments",
+      "minTier": 3
+    },
+    {
+      "pathSegment": "auth",
+      "minTier": 3
+    }
+  ],
+  "_why_floors": "If this folder name appears in the ticket, in any tool call, or among the files changed in git, no advice can route below this tier for the rest of the task. Text can only raise a floor, never lower it.",
+  "stepUp": {
+    "failedCommandsInRow": 2,
+    "failingTestRunsAfterEdit": 2,
+    "editsToOneFile": 4,
+    "turnsWithoutProgress": 10
+  },
+  "_why_step_up": "Go up one tier only on repeated evidence: 2 failed commands in a row; tests still failing after 2 attempted fixes (a failing run before any edit only reproduces the bug and is not counted); 4 edits to one file without a passing test; or 10 turns with no edit and no passing test. One failure gets a second chance on the same model. After a step-up the counters reset, so the stronger model is judged on its own results. Step-ups ignore cost.",
+  "minConfidence": 0.6,
+  "_why_confidence": "Engine advice below this confidence never moves the model, up or down. Without it, one failing test would reset the clean-turn count, the engine would fall back to 'no strong signal', and the router would switch on a single failure.",
+  "firstCall": {
+    "unsureTier": 2
+  },
+  "_why_first_call": "The first call picks the model from the task analysis, not from the model Pi was started with: nothing is cached yet, so a switch costs nothing then. Confident advice is followed (easy ticket: cheapest tier; hard: top tier); unsure advice starts on this middle tier. Floors in the ticket still force their tier. A wrong 'easy' guess is caught by the step-up rules.",
+  "stepDown": {
+    "cleanTurnsInRow": 3
+  },
+  "_why_step_down": "Consider a cheaper model only after this many turns with no failed command and no failing tests (or after a call slower than latencyTargetSeconds).",
+  "noSwitch": {
+    "paybackCalls": 5
+  },
+  "_why_no_switch": "A switch loses the warm cache. Step down only if the cheaper model is estimated to cost less over the next 5 calls, counting the first uncached call. If no cheaper model pays back, keep the model and only lower the reasoning effort.",
+  "limits": {
+    "nvidia/nvidia/nemotron-3-ultra-550b-a55b": {
+      "requestsPerMinute": 40
+    },
+    "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b": {
+      "requestsPerMinute": 40
+    },
+    "mistral/mistral-small-latest": {
+      "requestsPerMinute": 50
+    }
+  },
+  "_why_limits": "Never send a model more than it can take. NVIDIA's hosted endpoints (build.nvidia.com) allow about 40 requests per minute per key on the free tier, and Mistral's free Experiment plan about 1 request per second: both our assumptions from the providers' consoles, not API documentation. When a model has no requests left this minute, the router uses the nearest tier that does (never below a floor); if none does, it waits for a slot. A daily-quota error removes the model for the rest of the task.",
+  "subtasks": {
+    "easy": 1,
+    "normal": 2,
+    "hard": 3
+  },
+  "_why_subtasks": "A delegated sub-task starts in a fresh context with only its written spec, so there is no warm cache to lose. The tier comes from the difficulty the agent states, raised to any floor that applies.",
+  "cacheLifetimeMinutes": {
+    "nvidia": 5,
+    "mistral": 5
+  },
+  "_why_cache": "How long a provider keeps a prefix cached after its last use. Neither NVIDIA's hosted endpoints nor Mistral document a lifetime: 5 minutes is our assumption for both. NVIDIA reported cached tokens in our runs (observed 9 Dec); Mistral lists a cached-input price. Checked against the cached tokens reported in every decision record.",
+  "cacheMinTokens": {
+    "nvidia": 1024,
+    "mistral": 1024
+  },
+  "_why_cache_min": "Below this prefix size a provider is assumed not to cache. Neither documents a minimum: 1,024 tokens is our assumption (NVIDIA reported 2,112 cached tokens on a short prompt).",
+  "cacheHitPrior": {
+    "nvidia": 0.5,
+    "mistral": 0.5
+  },
+  "_why_cache_prior": "Share of a warm prefix expected to come from cache before this session has any data. After the first call that could hit the cache, the router uses the share the provider actually reported (cached tokens / prefix tokens). Compaction makes every cache cold.",
+  "providerFixes": {
+    "geminiSignaturePlaceholder": true
+  },
+  "_why_provider_fixes": "Gemini 3 rejects a request (400) when a tool call in the current task has no thought signature, and Pi drops another model's signatures after a switch. When true, and only for Gemini 3+ after a switch, the router marks those steps with Google's documented placeholder and logs a 'provider_fix' event. Set false to see the raw provider behaviour.",
+  "recovery": {
+    "maxPerTask": 2,
+    "cooldownMinutes": 5
+  },
+  "_why_recovery": "When a call fails (a provider error, a quota, a malformed tool call), Pi ends the run. After a one-off error the router continues on the same model (a second chance). After a hard error (bad key, 404, quota, 429) or a second error in a row, it avoids that model for cooldownMinutes, re-routes to the nearest tier that can take the call (never below a floor) and asks Pi to continue. At most maxPerTask times per task, so a broken setup cannot loop.",
+  "prices": {
+    "nvidia/nvidia/nemotron-3-ultra-550b-a55b": {
+      "input": 0.5,
+      "output": 2.15,
+      "cacheRead": 0.1,
+      "cacheWrite": 0
+    },
+    "mistral/mistral-small-latest": {
+      "input": 0.15,
+      "output": 0.6,
+      "cacheRead": 0.015,
+      "cacheWrite": 0
+    },
+    "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b": {
+      "input": 0.05,
+      "output": 0.16,
+      "cacheRead": 0.01,
+      "cacheWrite": 0
+    }
+  },
+  "_why_prices": "List prices in USD per million tokens, used for every estimate, receipt and result. We run on free tiers and pay $0, so Pi's catalog shows $0 for NVIDIA. The NVIDIA models' prices are OpenRouter's prices for the same models (Pi 1.8.0 catalog, openrouter.json: nemotron-3-ultra-550b-a55b, nemotron-3.5-lightning); Mistral Small is Mistral's own price (Pi 1.8.0 catalog, mistral.json). The strongest model costs 10x the cheapest on input and 13x on output."
+}

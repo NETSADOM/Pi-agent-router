@@ -1,0 +1,1 @@
+The repository is in /app. Fix one spelling mistake in each of these files, one file at a time, in this order: README.md, CONTRIBUTING.md, CHANGELOG.md, docs/GUIDE.md, docs/FAQ.md. Do not open any other file until all five are fixed. After that, find the Python function fee() in /app and make it round its result to 2 decimal places.

@@ -1,0 +1,719 @@
+# Copperline's agent platform as the people who run it see it: engineers run Pi sessions, the router
+# plugin picks a model tier for each LLM call, dispatchers send the calls to Google (Gemini) or Groq,
+# and every provider usage report is metered into FinOps. A healthy world: no fault lives here.
+#
+# Copperline is a payments company in Toronto with 220 engineers. Most code changes start in a
+# **Pi coding-agent session** (Pi 1.8.0). The internal tooling team ships one Pi plugin, the
+# **router**, which picks the model tier and reasoning effort for every LLM call and writes one
+# decision record per call.
+#
+# **How a call flows.** A Pi session asks the router for a model; the router writes the call to
+# `llm-calls` with its tier (`channel: frontier` or `cheap`) and who chose it (`source: router` when
+# the router picked the tier, `source: manual` when the engineer pinned a model with `/model` or
+# `/route off`). Sub-tasks that the agent hands off with the `delegate` tool are queued on
+# `subtasks`; the subtask runner starts a fresh Pi process per sub-task and writes its calls to
+# `llm-calls` too. Two dispatchers drain `llm-calls`: frontier calls go to Gemini 3.1 Pro on
+# Google, cheap calls to gpt-oss-120b on Groq. The **cheap-tier kill switch** sits on the Groq
+# dispatcher: when engaged it holds router-chosen calls, while calls an engineer pinned still flow.
+#
+# **Usage and cost.** Every provider response carries a usage report (uncached input, cached input,
+# output tokens). Those reports go through `usage-events` to the usage meter, which turns them into
+# cost rows for FinOps. The cost dashboard, the router's cache-hit numbers and its switch pricing
+# all depend on the cached-input count in those rows.
+#
+# **Prices** (USD per million tokens, Pi 1.8.0 catalog): Gemini 3.1 Pro input 2.00, cached 0.20,
+# output 12.00 (above 200k input tokens: input 4.00, cached 0.40, output 18.00); gpt-oss-120b on Groq input 0.33, cached 0.17,
+# output 0.71. Google's implicit caching has no write fee and is best-effort; Groq caches
+# automatically at a 50% discount and expires an entry after 2 hours unused. Groq limits apply to
+# the whole Copperline organization (gpt-oss-120b: 30 requests and 8,000 tokens per minute).
+#
+# **Documented or observed.** Each card quirk below says which. "Documented" names the source alias
+# in interim/SOURCES.md; "observed" means we saw it in our own Pi 1.8.0 runs on 8-9 December 2026
+# (traces in traces/ and bench/jobs/). Where this world departs from our own test pool (we moved
+# tier 1 from Groq gpt-oss-20b to NVIDIA Nemotron on 9 December; we run no gateway, no dispatchers
+# and no usage meter; the kill switch is a platform gate, not part of the plugin) is listed in
+# interim/SOURCES.md, "Where the world simplifies".
+#
+# **World v2.** Every component is a Sim Hours built-in unit (`use: builtin/<kind>@1`) except
+# budget-alerts, the published software/usage-meter component: FinOps' daily spend alert, fed
+# from the same usage-events queue as the usage meter.
+id: software/copperline-routing
+version: 1.1.0
+domain: software
+title: Copperline agent platform (routed Pi)
+components:
+- id: pi-sessions
+  title: Pi sessions
+  use: builtin/ui_app@1
+  props:
+    team: engineering
+    label: UI APP · PI 1.8.0
+    stat: ~140 active sessions
+    layout:
+      col: 0
+      row: 1
+    config:
+    - - Harness
+      - Pi 1.8.0 (@earendil-works/pi-coding-agent)
+    - - Runs in
+      - a container per engineer
+    - - Plugin
+      - router (pi -e router/index.ts)
+    card:
+      purpose: Engineers' Pi coding-agent sessions. Each session reads, edits and tests code through Pi's tools and asks the router which model to use for every LLM call.
+      owner: product engineers; Pi build owned by internal tooling (Maya Okafor)
+      quirks:
+      - 'Pi resends the whole conversation on every call; a provider can serve the unchanged front of it from its prompt cache. (Documented: Pi extensions.)'
+      - 'When the model changes, Pi drops the previous model''s thinking blocks and Gemini thought signatures from the history it sends. (Documented: Pi transform-messages. Observed 9 Dec: Gemini 3 then answers 400 ''missing a thought_signature'' unless the router adds Google''s placeholder.)'
+      - 'A model the router sets at the end of a turn serves the very next LLM call. (Observed 9 Dec: every decision record had appliedAtThisCall true.)'
+      - 'Compaction replaces the history with a summary, so every provider cache is cold afterwards. (Documented: Pi compaction.)'
+    ports:
+    - id: out
+      direction: out
+    - id: in
+      direction: in
+- id: router
+  title: router plugin
+  use: builtin/service@1
+  props:
+    team: tooling
+    label: SERVICE · PI PLUGIN
+    stat: policy v6 · engine rules
+    layout:
+      col: 1
+      row: 1
+    config:
+    - - Policy file
+      - router/policy.json
+    - - Engines
+      - 'rules (default, no LLM: keywords and run signals), llm (a cheap advisor model; falls back to rules on error)'
+    - - Commands
+      - /route, /route off, /route on
+    - - Records
+      - decisions.jsonl, one line per call
+    card:
+      purpose: Picks the model tier and reasoning effort for each LLM call, prices every switch against the warm cache before it happens, and explains itself with /route and a receipt per task.
+      owner: internal tooling (Sam Adeyemi); policy changes approved by Daniel Reyes, VP Engineering
+      quirks:
+      - 'First call: nothing is cached yet, so it goes straight to the tier the task analysis points to (easy ticket: cheap; hard: frontier; unclear: mid), unless a floor applies.'
+      - Steps up one tier after 2 failed commands in a row, tests still failing after 2 fix attempts, 4 edits to one file without a passing test, or 10 turns without progress; steps down only after 3 clean turns, with confident advice, and only if the cheaper model pays back within 5 calls counting the cache rebuild.
+      - 'Floors: work under payments/ or auth/ never goes below the frontier tier; text in a ticket can raise a floor, never lower it.'
+      - Its request budget (requests per minute per model) is counted inside each Pi process; it knows nothing about other sessions or sub-tasks calling the same provider.
+      - Reads cached input from the usage Pi reports (cacheRead); prices a switch from the cache hit rate the provider actually reported in this session.
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: subtasks
+  title: subtasks
+  use: builtin/queue@1
+  props:
+    team: tooling
+    label: QUEUE · DELEGATE
+    stat: pending 0
+    layout:
+      col: 1
+      row: 2
+    config:
+    - - Written by
+      - the delegate tool
+    - - Holds
+      - one written spec per sub-task
+    first_id: 500001
+    producers:
+    - id: delegated
+      per_min: 4
+      attrs:
+        source: router
+        channel: cheap
+        type: subtask
+    card:
+      purpose: Sub-tasks the agent hands off with the delegate tool, each with a written spec instead of the full history.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: subtask-runner
+  title: subtask-runner
+  use: builtin/worker@1
+  props:
+    team: tooling
+    label: WORKER · CHILD PI
+    stat: 1 replica · r6
+    layout:
+      col: 2
+      row: 2
+    config:
+    - - Starts
+      - pi --mode json -p --no-session --model <tier model>
+    - - Release
+      - r6
+    source: subtasks
+    target: llm-calls
+    batch_per_min: 20
+    card:
+      purpose: Starts a fresh Pi process for each sub-task on the model the router chose, and writes the child's LLM calls to llm-calls.
+      owner: internal tooling
+      quirks:
+      - A sub-task starts in a fresh context, so there is no warm cache to lose.
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: llm-calls
+  title: llm-calls
+  use: builtin/queue@1
+  props:
+    team: tooling
+    label: QUEUE · ROUTED CALLS
+    stat: pending 3
+    layout:
+      col: 2
+      row: 1
+    config:
+    - - Attributes
+      - channel = tier (frontier | cheap); source = router | manual; type = session | subtask
+    first_id: 100001
+    max_attempts: 3
+    retry_after_min: 1
+    backoff: linear
+    producers:
+    - id: routed-frontier
+      per_min: 30
+      attrs:
+        source: router
+        channel: frontier
+        type: session
+    - id: routed-cheap
+      per_min: 10
+      attrs:
+        source: router
+        channel: cheap
+        type: session
+    - id: pinned
+      per_min: 6
+      attrs:
+        source: manual
+        channel: frontier
+        type: session
+    card:
+      purpose: Every LLM call a Pi session or sub-task makes, tagged with its tier and with who chose it.
+      owner: internal tooling
+      quirks:
+      - Calls an engineer pinned with /model or /route off carry source=manual.
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: cheap-kill-switch
+  title: cheap-tier kill switch
+  use: builtin/gate@1
+  props:
+    team: tooling
+    label: GATE
+    stat: released
+    layout:
+      col: 3
+      row: 2
+    config:
+    - - Holds
+      - router-chosen calls (source=router)
+    - - Lets through
+      - calls an engineer pinned (source=manual)
+    target: dispatch-cheap
+    holds:
+      source:
+      - router
+    engaged: 0
+    card:
+      purpose: Stops the router from sending work to the cheap tier, for example during a payments freeze, while calls an engineer pinned keep flowing.
+      owner: internal tooling; engaged on request of the VP Engineering or payments security
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: dispatch-frontier
+  title: dispatch-frontier
+  use: builtin/worker@1
+  props:
+    team: tooling
+    label: WORKER · GEMINI
+    stat: 1 replica
+    layout:
+      col: 3
+      row: 0
+    config:
+    - - Sends
+      - channel=frontier calls
+    - - Model
+      - google/gemini-3.1-pro-preview
+    source: llm-calls
+    target: gemini
+    accepts:
+      channel:
+      - frontier
+    batch_per_min: 120
+    card:
+      purpose: Sends frontier-tier calls to Gemini 3.1 Pro on Google.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: dispatch-cheap
+  title: dispatch-cheap
+  use: builtin/worker@1
+  props:
+    team: tooling
+    label: WORKER · GROQ
+    stat: 1 replica
+    layout:
+      col: 4
+      row: 2
+    config:
+    - - Sends
+      - channel=cheap calls
+    - - Model
+      - groq/openai/gpt-oss-120b
+    - - Pacing
+      - client-side limiter
+    source: llm-calls
+    target: groq
+    accepts:
+      channel:
+      - cheap
+    batch_per_min: 40
+    card:
+      purpose: Sends cheap-tier calls to gpt-oss-120b on Groq, paced by a client-side limiter so Copperline stays under Groq's organization limit.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: gemini
+  title: Google Gemini API
+  use: builtin/external_api@1
+  props:
+    team: finops
+    label: EXTERNAL API · MODEL PROVIDER
+    stat: 99.9% ok
+    layout:
+      col: 4
+      row: 0
+    config:
+    - - Model
+      - gemini-3.1-pro-preview
+    - - Prices per M
+      - input 2.00 · cached 0.20 · output 12.00
+    - - Cache
+      - implicit, best-effort, no write fee
+    - - Credential
+      - secrets://google-ai-studio/copperline
+    key_version: 3
+    card:
+      purpose: Frontier model provider. Reports usage per response, including how many input tokens were served from its cache.
+      owner: Platform FinOps (Tomás Silva) holds the account and keys
+      quirks:
+      - 'Implicit cache hits are not guaranteed; a cold call now and then is normal. (Documented: Gemini caching.)'
+      - 'No cache below 4,096 input tokens on Gemini 3.x. (Documented: Gemini caching. Observed 9 Dec: never a hit below it; about 6,000 of 8,000 tokens cached on some calls above it, none on others.)'
+      - 'Cached input is reported as cachedContentTokenCount in usageMetadata; another Google API names it total_cached_tokens. (Documented: Gemini usage metadata.)'
+    ports:
+    - id: in
+      direction: in
+- id: groq
+  title: Groq API
+  use: builtin/external_api@1
+  props:
+    team: finops
+    label: EXTERNAL API · MODEL PROVIDER
+    stat: 99.9% ok
+    layout:
+      col: 5
+      row: 2
+    config:
+    - - Model
+      - openai/gpt-oss-120b
+    - - Prices per M
+      - input 0.33 · cached 0.17 · output 0.71
+    - - Org limits
+      - 30 requests/min · 8,000 tokens/min · 1,000 requests/day
+    - - Credential
+      - secrets://groq/copperline
+    key_version: 2
+    card:
+      purpose: Cheap model provider. Limits are per organization, shared by every Copperline caller; over a limit it answers 429 with retry-after.
+      owner: Platform FinOps (Tomás Silva)
+      quirks:
+      - 'Limits count requests and tokens per minute for the whole organization. (Documented: Groq rate limits.)'
+      - 'Over the token limit it answers 429 ''Rate limit reached ... on tokens per minute (TPM): Limit 8000, Used ..., Requested ...''. (Observed 9 Dec in our own Harbor run, on gpt-oss-20b.)'
+    ports:
+    - id: in
+      direction: in
+- id: usage-events
+  title: usage-events
+  use: builtin/queue@1
+  props:
+    team: finops
+    label: QUEUE · USAGE REPORTS
+    stat: pending 1
+    layout:
+      col: 4
+      row: 1
+    config:
+    - - One row per
+      - provider response
+    - - Fields
+      - input, cached_input, output, model
+    first_id: 900001
+    producers:
+    - id: gemini-usage
+      per_min: 36
+      attrs:
+        source: gemini
+    - id: groq-usage
+      per_min: 10
+      attrs:
+        source: groq
+    card:
+      purpose: The usage report the router records from every provider response (Pi's message_end usage, passed through as the provider sent it), queued for metering.
+      owner: Platform FinOps
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: usage-meter
+  title: usage-meter
+  use: builtin/worker@1
+  props:
+    team: finops
+    label: WORKER
+    stat: 1 replica
+    layout:
+      col: 5
+      row: 1
+    config:
+    - - Reads
+      - usage-events
+    - - Writes
+      - cost rows to FinOps
+    - - Schema reader
+      - from the registry at build time
+    source: usage-events
+    target: finops-ingest
+    batch_per_min: 120
+    card:
+      purpose: Turns each usage report into a cost row (uncached input, cached input, output) and sends it to FinOps.
+      owner: Platform FinOps (Tomás Silva)
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: finops-ingest
+  title: FinOps cost ingest
+  use: builtin/external_api@1
+  props:
+    team: finops
+    label: EXTERNAL API · COST WAREHOUSE
+    stat: ingesting
+    layout:
+      col: 6
+      row: 1
+    config:
+    - - Feeds
+      - cost dashboard, router receipts
+    card:
+      purpose: The cost warehouse the dashboard and the monthly bill reconciliation read.
+      owner: Platform FinOps
+    ports:
+    - id: in
+      direction: in
+    - id: out
+      direction: out
+- id: cost-board
+  title: cost dashboard
+  use: builtin/stats_board@1
+  props:
+    team: finops
+    label: STATS BOARD · GRAFANA
+    layout:
+      col: 6
+      row: 0
+    sources:
+    - llm-calls
+    - gemini
+    - groq
+    window_hours: 24
+    card:
+      purpose: Calls by tier and provider, cost per task and cache hit rate; FinOps reviews it every morning.
+      owner: Platform FinOps (Tomás Silva)
+    ports:
+    - id: in
+      direction: in
+- id: traces
+  title: copperline-agent-traces
+  use: builtin/object_store@1
+  props:
+    team: tooling
+    label: OBJECT STORE · TRACES
+    layout:
+      col: 1
+      row: 0
+    role: plain
+    config:
+    - - Holds
+      - decisions.jsonl per session, Pi session files on request
+    - - Shipped
+      - nightly
+    card:
+      purpose: The router's decision records (engine inputs and advice, rule fired, stay/switch estimates, actual usage) and receipts, one JSONL line each.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+- id: ci
+  title: CI (GitHub Actions)
+  use: builtin/ui_app@1
+  props:
+    team: devex
+    label: UI APP · CI
+    stat: green
+    layout:
+      col: 0
+      row: 0
+    config:
+    - - Runs
+      - unit tests per service on every PR
+    - - Payments PRs
+      - need CODEOWNERS approval
+    card:
+      purpose: Runs every pull request's tests; payments and auth changes also need a CODEOWNERS approval.
+      owner: developer experience (Lena Fischer)
+    ports:
+    - id: out
+      direction: out
+- id: audit
+  title: platform audit log
+  use: builtin/audit_log@1
+  props:
+    team: tooling
+    label: AUDIT LOG
+    layout:
+      col: 0
+      row: 2
+    staff:
+    - Maya Okafor
+    - Sam Adeyemi
+    - Tomás Silva
+    card:
+      purpose: Who changed a switch, a release or a setting, and when.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+- id: team-chat
+  title: team chat
+  use: builtin/chat@1
+  props:
+    team: tooling
+    label: CHAT
+    layout:
+      col: 0
+      row: 3
+    threads:
+    - id: agent-platform
+      title: '#agent-platform'
+      messages:
+      - at_min: 30
+        sender: Maya Okafor
+        text: Pi 1.8.0 is the pinned build for everyone this week.
+      - at_min: 95
+        sender: Tomás Silva
+        text: 'Morning cost review done: spend per task in line with last week.'
+    card:
+      purpose: Where the tooling team, FinOps and engineers talk about the agent platform.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+- id: kb
+  title: platform handbook
+  use: builtin/knowledge_base@1
+  props:
+    team: tooling
+    label: KNOWLEDGE BASE
+    layout:
+      col: 1
+      row: 3
+    docs:
+    - id: kb-router-policy
+      title: Router policy, in plain words
+      kind: policy
+      owner: Sam Adeyemi
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - router
+      - policy
+      - floor
+      - tier
+      - switch
+      lines:
+      - 'Three tiers: frontier (Gemini 3.1 Pro), mid (Gemini 3 Flash), cheap (gpt-oss-120b on Groq). Policy version 6, engine rules.'
+      - payments/ and auth/ work never goes below the frontier tier.
+      - 'A switch is priced before it happens: stay versus switch over the next 5 calls, using the cached-input price when the cache is warm.'
+      - /route off pins a session to Gemini 3.1 Pro; the cheap-tier kill switch stops router-chosen calls to Groq for everyone.
+    - id: kb-provider-limits
+      title: Provider accounts and limits
+      kind: runbook
+      owner: Tomás Silva
+      updated: '2026-12-01'
+      status: current
+      keywords:
+      - groq
+      - gemini
+      - limit
+      - '429'
+      - key
+      - usage
+      lines:
+      - 'Groq limits are per organization: gpt-oss-120b 30 requests/min, 8,000 tokens/min, 1,000 requests/day.'
+      - Over a limit Groq answers 429 with retry-after. More retries do not help; spread the calls.
+      - Google reports cached input tokens in each response's usage metadata; FinOps prices them at the cached rate.
+    card:
+      purpose: The platform handbook with router policy, provider limits and runbooks.
+      owner: internal tooling
+    ports:
+    - id: in
+      direction: in
+- id: budget-alerts
+  title: daily budget alerts
+  use: software/usage-meter@1.0.0
+  layout:
+    col: 6
+    row: 2
+  props:
+    cached_field: cached_tokens
+    cached_price_bp: 1000
+    output_price_multiple: 6
+    daily_budget_minor: 150000
+connectors:
+- id: c-sessions-router
+  from: pi-sessions.out
+  to: router.in
+  kind: query
+  protocol: json_rpc
+- id: c-router-calls
+  from: router.out
+  to: llm-calls.in
+  kind: stream
+  protocol: http
+- id: c-router-subtasks
+  from: router.out
+  to: subtasks.in
+  kind: stream
+  protocol: http
+- id: c-router-usage
+  from: router.out
+  to: usage-events.in
+  kind: stream
+  protocol: http
+- id: c-router-traces
+  from: router.out
+  to: traces.in
+  kind: batch
+  protocol: s3
+- id: c-subtasks-runner
+  from: subtasks.out
+  to: subtask-runner.in
+  kind: stream
+  protocol: http
+- id: c-runner-calls
+  from: subtask-runner.out
+  to: llm-calls.in
+  kind: stream
+  protocol: http
+- id: c-calls-frontier
+  from: llm-calls.out
+  to: dispatch-frontier.in
+  kind: stream
+  protocol: http
+- id: c-calls-switch
+  from: llm-calls.out
+  to: cheap-kill-switch.in
+  kind: stream
+  protocol: http
+- id: c-switch-cheap
+  from: cheap-kill-switch.out
+  to: dispatch-cheap.in
+  kind: stream
+  protocol: http
+- id: c-frontier-gemini
+  from: dispatch-frontier.out
+  to: gemini.in
+  kind: query
+  protocol: rest
+- id: c-cheap-groq
+  from: dispatch-cheap.out
+  to: groq.in
+  kind: query
+  protocol: rest
+- id: c-frontier-usage
+  from: dispatch-frontier.out
+  to: usage-events.in
+  kind: stream
+  protocol: http
+- id: c-cheap-usage
+  from: dispatch-cheap.out
+  to: usage-events.in
+  kind: stream
+  protocol: http
+- id: c-usage-meter
+  from: usage-events.out
+  to: usage-meter.in
+  kind: stream
+  protocol: sqs
+- id: c-meter-finops
+  from: usage-meter.out
+  to: finops-ingest.in
+  kind: batch
+  protocol: rest
+- id: c-finops-board
+  from: finops-ingest.out
+  to: cost-board.in
+  kind: query
+  protocol: sql
+- id: c-ci-sessions
+  from: ci.out
+  to: pi-sessions.in
+  kind: query
+  protocol: webhook
+- id: c-router-audit
+  from: router.out
+  to: audit.in
+  kind: stream
+  protocol: http
+- id: c-router-chat
+  from: router.out
+  to: team-chat.in
+  kind: stream
+  protocol: webhook
+- id: c-sessions-kb
+  from: pi-sessions.out
+  to: kb.in
+  kind: query
+  protocol: http
+- id: c-usage-budget
+  from: usage-events.out
+  to: budget-alerts.usage_in
+  kind: stream
+  protocol: sqs

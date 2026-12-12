@@ -1,0 +1,256 @@
+# Public half. Virtual t=0 is 09:00. Groq's org limit and the dispatcher's limiter are set at t=0;
+# 10:30 a lint sweep delegates 1,500 sub-tasks; 11:15 dispatch-cheap is scaled to 6 replicas to
+# drain them; 12:00 usage-meter ships (unrelated); 12:30 the page; 13:10 a follow-up; ends 14:00.
+id: groq-429-storm
+version: 1.1.0
+world: {id: software/copperline-routing, version: 1.1.0}
+title: Sub-tasks dying on the cheap tier
+clock_origin: "2026-12-09T09:00:00Z"
+brief:
+  template: alert-page
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's agent platform, the Pi sessions, the router plugin and the dispatchers that call Google and Groq
+    now: "12:30"
+    deadline: "14:00"
+    alert: "Groq 429 responses above 20% of cheap-tier calls for 15 minutes"
+    threshold: "429 share > 20% over 15 min"
+    channel: agent-platform
+    when: "12:25"
+    impact: "Delegated sub-tasks fail after three tries; the lint sweep across 1,500 files and engineers' own cheap-tier calls are stuck."
+    ask: Find why Groq is refusing our calls, stop the refusals, and get the failed calls answered.
+duration_virtual_ms: 18000000
+seed_policy: {fixed: 6029}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+
+beats:
+  - {id: b-groq-limit, at: {t_virtual_ms: 0}, effect: {type: api.rate_limit, params: {component_id: groq, per_min: 30, penalty_min: 1}}}
+  - {id: b-limiter, at: {t_virtual_ms: 0}, effect: {type: worker.throttle, params: {component_id: dispatch-cheap, per_min: 25, replicas: 1}}}
+  - {id: b-sweep, at: {t_virtual_ms: 5400000}, effect: {type: store.enqueue, params: {component_id: llm-calls, count: 1500, attrs: {source: router, channel: cheap, type: subtask}}}}
+  - {id: b-scale, at: {t_virtual_ms: 8100000}, effect: {type: worker.scale, params: {component_id: dispatch-cheap, replicas: 6}}}
+  - {id: b-meter-release, at: {t_virtual_ms: 10800000}, effect: {type: worker.deploy, params: {component_id: usage-meter}}}
+  - {id: b-page, at: {t_virtual_ms: 12600000}, effect: {type: solver.page, params: {}}}
+  - {id: b-followup, at: {t_virtual_ms: 15000000}, effect: {type: inbox.notify, params: {evidence_id: ev-msg-lena-followup}}}
+
+personas:
+  - id: lena
+    role: devex-lead
+    display_name: Lena Fischer · Developer experience
+    tone: Upbeat, in a hurry, not on the platform team.
+    knowledge_scope: [f-101, f-102]
+    facts:
+      - {id: f-101, text: "I started the lint sweep at 10:30: one easy sub-task per file, 1,500 files, all on the cheap tier."}
+      - {id: f-102, text: "The sweep must land before Thursday's release branch is cut."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [sweep, lint, started, files]}
+      - {fact_id: f-102, when_asked_about: [deadline, thursday, branch]}
+    fallback_reply: "I just kicked off the sweep; Sam knows the dispatchers."
+    suggested_questions:
+      - {text: "What did you start this morning?", about: [sweep]}
+      - {text: "How urgent is the sweep?", about: [deadline]}
+    card:
+      background: I lead developer experience. I run CI and big code sweeps; I am not on the agent platform team.
+      responsibilities: [CI, repository-wide code sweeps]
+      saw:
+        - {at: "10:30", what: "Started the lint sweep: 1,500 small sub-tasks, one per file."}
+        - {at: "12:20", what: "Lots of my sub-tasks show 'failed after 3 attempts' with rate limit errors.", about: [failed, rate, errors]}
+        - {at: "13:10", what: "Still failing; the sweep has barely moved since noon.", about: [still, moved]}
+      knows:
+        - Sam Adeyemi looks after the dispatchers and the router.
+      normal:
+        - A sweep this size usually finishes in about two hours.
+      relationships:
+        - {person: sam, note: "owns the router and the dispatchers"}
+  - id: sam
+    role: router-owner
+    display_name: Sam Adeyemi · Router
+    tone: Calm, owns his changes, thinks out loud.
+    knowledge_scope: [f-201, f-202, f-203]
+    facts:
+      - {id: f-201, text: "At 11:15 I scaled dispatch-cheap from one replica to six so the sweep would drain faster."}
+      - id: f-202
+        text: "Each dispatch-cheap replica runs its own copy of the limiter at 25 calls a minute and none of them knows about the others, so six replicas send up to 150 a minute against Groq's 30. Switching the limiter to the shared counter is safe."
+        requires_evidence_ids: [ev-groq-limits]
+      - {id: f-203, text: "Calls that failed three times sit as dead in llm-calls. They can be re-driven once Groq stops refusing them."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [scale, scaled, replicas, change, changed]}
+      - {fact_id: f-202, when_asked_about: [limiter, pacing, budget]}
+      - {fact_id: f-203, when_asked_about: [dead, redrive, failed]}
+    fallback_reply: "Which dispatcher and which time? Frontier and cheap behave differently."
+    suggested_questions:
+      - {text: "Did anything change on the dispatchers today?", about: [scale]}
+      - {text: "How does the limiter count calls?", about: [limiter]}
+    card:
+      background: I own the router plugin and its two dispatchers at Copperline.
+      responsibilities: [the router policy, the frontier and cheap dispatchers]
+      saw:
+        - {at: "11:15", what: "Scaled dispatch-cheap up so Lena's sweep drains faster."}
+        - {at: "12:00", what: "FinOps shipped a usage-meter release."}
+      knows:
+        - Groq limits are per organization, so every Copperline caller shares them.
+        - Tomás Silva in FinOps holds the Groq account and keys.
+      normal:
+        - The cheap dispatcher sends about 15 calls a minute on a normal day, well under Groq's limit.
+      relationships:
+        - {person: lena, note: "devex; started the lint sweep"}
+
+evidence:
+  - id: ev-alert
+    component_id: dispatch-cheap
+    kind: message
+    title: "Alert: Groq 429 share"
+    available_from: {t_virtual_ms: 12300000}
+    generator: {name: message.text, params: {sender: "alertmanager", text: "FIRING 12:25 groq_429_share > 20% for 15m (cheap tier). Runbook: kb-provider-limits."}}
+  - id: ev-msg-lena-followup
+    component_id: team-chat
+    kind: message
+    title: Lena Fischer · Developer experience
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: "Lena Fischer · Developer experience", text: "Sweep still failing with rate limit errors. Anything I can do?"}}
+  - id: ev-groq-limits
+    component_id: groq
+    kind: metric
+    title: Groq limits and usage
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.limits, params: {component_id: groq}}
+  - id: ev-groq-calls
+    component_id: groq
+    kind: metric
+    title: Groq calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: groq, from_hour: 9, step_min: 15}}
+  - id: ev-cheap-health
+    component_id: dispatch-cheap
+    kind: log
+    title: dispatch-cheap /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: dispatch-cheap}}
+  - id: ev-cheap-log
+    component_id: dispatch-cheap
+    kind: log
+    title: dispatch-cheap log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: dispatch-cheap, last: 20}}
+  - id: ev-cheap-throughput
+    component_id: dispatch-cheap
+    kind: metric
+    title: dispatch-cheap throughput
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.throughput, params: {component_id: dispatch-cheap, from_hour: 9, step_min: 15}}
+  - id: ev-calls-depth
+    component_id: llm-calls
+    kind: metric
+    title: llm-calls waiting and dead
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth, params: {component_id: llm-calls, from_hour: 9, step_min: 15}}
+  - id: ev-groq-429-body
+    component_id: dispatch-cheap
+    kind: log
+    title: Last Groq error body (dispatch-cheap)
+    available_from: {t_virtual_ms: 12300000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "12:24:51 replica=dispatch-cheap-4 POST https://api.groq.com/openai/v1/chat/completions -> 429 Too Many Requests"
+          - "{\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_copperline` service tier `on_demand` on requests per minute (RPM): Limit 30, Used 30, Requested 1. Please try again in 1.9s.\",\"type\":\"requests\",\"code\":\"rate_limit_exceeded\"}}"
+          - "retry-after: 2"
+          - "x-ratelimit-limit-requests: 1000    (requests per day)"
+          - "x-ratelimit-remaining-requests: 212"
+          - "x-ratelimit-limit-tokens: 8000      (tokens per minute)"
+          - "x-ratelimit-remaining-tokens: 6417"
+          - "x-ratelimit-reset-tokens: 11.87s"
+          - "12:24:51 replica=dispatch-cheap-4 call 104417 attempt 2/3 failed; next attempt in 60s (llm-calls linear backoff; retry-after not read)"
+  - id: ev-groq-console
+    component_id: groq
+    kind: table_sample
+    title: Groq console, Copperline usage (org-wide, gpt-oss-120b)
+    available_from: {t_virtual_ms: 12300000}
+    generator:
+      name: static.table
+      params:
+        cols: [minute, requests sent, "200 OK", "429", tokens]
+        rows: [["10:15", "14", "14", "0", "3,910"], ["10:45", "26", "26", "0", "7,120"], ["11:05", "25", "25", "0", "6,880"], ["11:20", "131", "30", "101", "7,960"], ["11:50", "148", "30", "118", "7,990"], ["12:20", "152", "30", "122", "8,000"]]
+        note: Groq counts limits per organization; every Copperline key and caller shares the same 30 RPM and 8,000 TPM.
+  - id: ev-groq-status
+    component_id: groq
+    kind: log
+    title: Groq status page
+    available_from: {t_virtual_ms: 0}
+    generator: {name: static.lines, params: {lines: ["11:40 Degraded performance: elevated latency for openai/gpt-oss-120b", "11:58 Resolved", "Current status: all systems operational"]}}
+  - id: ev-meter-release
+    component_id: usage-meter
+    kind: message
+    title: "#finops releases"
+    available_from: {t_virtual_ms: 10800000}
+    generator: {name: message.text, params: {sender: "#finops-releases", text: "usage-meter r12 rolled out 12:00: cost rows now carry the session id."}}
+  - id: ev-audit
+    component_id: audit
+    kind: audit_row
+    title: Platform audit log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit, last: 30}}
+  - id: ev-provider-runbook
+    component_id: kb
+    kind: log
+    title: Provider accounts and limits
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: kb, doc_id: kb-provider-limits}}
+
+actions:
+  - id: limiter-shared
+    component_id: dispatch-cheap
+    title: Use the shared limiter
+    description: All dispatch-cheap replicas take calls from one shared budget instead of counting each on its own.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: worker.set_limiter, params: {component_id: dispatch-cheap, scope: shared}}
+  - id: cheap-scale-1
+    component_id: dispatch-cheap
+    title: Scale dispatch-cheap to 1 replica
+    description: Back to one replica.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.scale, params: {component_id: dispatch-cheap, replicas: 1}}
+  - id: cheap-restart
+    component_id: dispatch-cheap
+    title: Restart dispatch-cheap
+    description: Restarts every replica.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: dispatch-cheap}}
+  - id: calls-redrive
+    component_id: llm-calls
+    title: Re-drive dead calls
+    description: Sets every dead call back to waiting with attempts 0.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: store.redrive, params: {component_id: llm-calls}}
+  - id: groq-rotate-key
+    component_id: groq
+    title: Rotate the Groq key
+    description: Issues a fresh Groq key in case the current one has been throttled; the old key stops working at once.
+    target_kinds: [external_api]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: api.rotate_key, params: {component_id: groq, grace_min: 0}}
+  - id: calls-purge
+    component_id: llm-calls
+    title: Clear the llm-calls backlog
+    description: Drops the 1,500-call sweep backlog and the dead calls in one go so engineers' calls stop waiting behind them; every call in the queue is removed, not only the sweep's.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: llm-calls}}
