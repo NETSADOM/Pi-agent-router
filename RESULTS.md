@@ -61,6 +61,34 @@ Every figure below is computed by `python bench/results.py heldout` from the com
 - **Cache.** Best's cache hit rate was 0.818, against 0.941 for A and 0.984 for B. Every switch starts a cold prefix on the new model. The switch rule prices this in (stay versus switch over 5 calls), but 51 switches across 5 tasks still cost cache hits. Most of Best's spend is uncached input ($0.28 of $0.40), the reverse of A and B.
 - **Switch churn.** Best averaged about 10 model switches a task: 21 `step_down`, 14 `step_up:no_progress` and 7 `step_up:failed_commands` decisions. Another 12 decisions ended in `…>model_unavailable`. Mostly these came from the router's own budget of 5 requests a minute for Gemini (`limits` in `policy.json`): when Flash-Lite's budget ran out, the router took the next free tier, often Ultra, then stepped back down. On pyinfra that happened twice (turns 12 and 25). The free tier's small Google limit causes churn that a paid key wouldn't.
 
+## Switch estimates against the usage the provider reported
+
+Before each call, the router logs its estimate for the next call on the chosen model (`estimateUsd.switch` in `decisions.jsonl`). After the call, the same record gets the usage the provider reported (`actual`, priced at list price). The comparison below covers every Best call that returned usage; the 4 errored calls are left out. It is computed by `estimates()` in `bench/results.py`.
+
+| Decisions | n | Estimated USD (sum) | Reported USD (sum) | Reported ÷ estimated | Median abs. error per call |
+|---|---|---|---|---|---|
+| stayed on the same model | 237 | 0.2702 | 0.2369 | 0.88 | 25% |
+| switched model | 55 | 0.1579 | 0.1648 | 1.04 | 31% |
+| all | 292 | 0.4281 | 0.4017 | 0.94 | 25% |
+
+- **Totals.** Over the whole run the estimates were within 6% of reported usage. Switches were underestimated by 4%: the first call on a new model is priced cold, and it was cold.
+- **Single calls.** The error is larger, 25% at the median. The estimate prices the next call on the *last* prompt size, but a tool result can grow the prompt before the call goes out.
+
+**One switch decision, worked through** (Best, fusesoc, turn 3, `heldout-Best/2026-12-12__12-04-57/…/decisions.jsonl`):
+- **Situation.** The model was Flash-Lite (tier 2) after 3 clean turns, and the rules engine advised tier 1 at confidence 0.65. The prefix was 3,564 tokens, below Google's 4,096-token cache minimum, so staying on Flash-Lite could not hit the cache.
+- **Estimate for the next call.** Staying cost $0.00104 (3,564 × $0.25/M uncached, plus output). Switching to Lightning cost $0.00019 (cold at $0.05/M).
+- **Over the 5-call payback horizon.** Tier 1 came to $0.00068, against $0.00519 for tier 2 and $0.00711 for tier 3, so the rule was `step_down`. `appliedAtThisCall: true`: the next call went to Lightning.
+- **Reported.** The prompt had grown to 8,337 tokens (a tool result), all uncached as predicted, so the call cost $0.00047. That is 2.5× the estimate, because of the growth, and still less than half the cost of staying.
+
+**Effort against model.** The question in DESIGN.md: does changing effort on the same model keep the cache? These are consecutive calls on the same model with the prefix above the cache minimum.
+
+| Consecutive calls on the same model | Calls | Next call reported cached tokens |
+|---|---|---|
+| effort unchanged | 174 | 170 (98%) |
+| effort changed | 50 | 40 (80%) |
+
+A change of effort kept the cache on 80% of calls, against 98% with no change. It costs less than a switch of model, which always starts cold, but it isn't free. The policy treats an effort change as free (`effort_only_no_payback`), and that is an approximation; see KNOWN_GAPS.md.
+
 ## How sure we are
 
 - **Five tasks, one pass each.** Pass rates of 1/5, 1/5 and 1/5 can't tell the configurations apart on quality. The pass falls on a different task for each configuration (A pyinfra; B and Best fusesoc).

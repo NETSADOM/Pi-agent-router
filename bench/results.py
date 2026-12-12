@@ -135,6 +135,46 @@ def main(set_="heldout"):
     print("| Task | Config | Outcome | LLM calls | USD | Wall-clock (min) | Switches | Model mix (calls) | Run files |")
     print("|---|---|---|---|---|---|---|---|---|")
     print("\n".join(per_task))
+    print()
+    estimates(set_)
+
+
+def estimates(set_):
+    """Switch economics: each decision's estimate for the next call (estimateUsd.switch, i.e. the chosen tier) against the
+    usage the provider then reported for that call (actual.costUsd, list price). Calls that errored carry no usage and are left out.
+    Also: does a change of effort on the same model lose the cache? (cacheRead on the next call, prefix above the cache minimum)."""
+    recs = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "bench", "jobs", f"{set_}-Best", "*", "*", "agent", "router", "decisions.jsonl"))):
+        rows = [json.loads(l) for l in open(f, encoding="utf-8") if l.strip()]
+        recs.append([r for r in rows if "estimateUsd" in r and r.get("actual") and r.get("stopReason") != "error" and not r.get("superseded")])
+    groups = {"stayed on the same model": lambda r: r["from"] == r["to"], "switched model": lambda r: r["from"] != r["to"]}
+    print("| Decisions | n | Estimated USD (sum) | Reported USD (sum) | Reported ÷ estimated | Median abs. error per call |")
+    print("|---|---|---|---|---|---|")
+    for label, pick in list(groups.items()) + [("all", lambda r: True)]:
+        rs = [r for f in recs for r in f if pick(r)]
+        if not rs:
+            continue
+        e = sum(r["estimateUsd"]["switch"] for r in rs)
+        a = sum(r["actual"]["costUsd"] for r in rs)
+        err = statistics.median(abs(r["actual"]["costUsd"] - r["estimateUsd"]["switch"]) / r["actual"]["costUsd"]
+                                for r in rs if r["actual"]["costUsd"] > 0)
+        print(f"| {label} | {len(rs)} | {e:.4f} | {a:.4f} | {a / e:.2f} | {err * 100:.0f}% |")
+    print()
+    mins = POLICY.get("cacheMinTokens", {})
+    same, changed = [0, 0], [0, 0]
+    for f in recs:
+        for p, r in zip(f, f[1:]):
+            a = r["actual"]
+            prefix = a["input"] + a["cacheRead"] + a["cacheWrite"]
+            if p["model"] != r["model"] or prefix < mins.get(r["model"].split("/")[0], 0):
+                continue
+            bucket = changed if p["effort"] != r["effort"] else same
+            bucket[0] += 1
+            bucket[1] += a["cacheRead"] > 0
+    print("| Consecutive calls on the same model, prefix above the cache minimum | Calls | Next call reported cached tokens |")
+    print("|---|---|---|")
+    for label, (n, hit) in (("effort unchanged", same), ("effort changed", changed)):
+        print(f"| {label} | {n} | {hit} ({hit / n * 100:.0f}%) |" if n else f"| {label} | 0 | |")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,9 @@ TRP2 Week 1. A Pi extension that picks the model and reasoning effort for every 
 | How it works, and why | [DESIGN.md](DESIGN.md) |
 | Held-out results: configurations A, B, Best | [RESULTS.md](RESULTS.md), from [HELDOUT.md](HELDOUT.md) |
 | What went wrong in our runs | [FAILURES.md](FAILURES.md), scored against [PREDICTIONS.md](PREDICTIONS.md) |
+| Claims and how sure we are | [CLAIMS.md](CLAIMS.md) |
+| What it doesn't do (yet) | [KNOWN_GAPS.md](KNOWN_GAPS.md) |
+| Recommendation to the VP of Engineering | [MEMO.md](MEMO.md) |
 | Harbor adapter, run scripts, figures | [bench/](bench/): `routed_pi.py`, `final.sh`, `results.py`; run files in `bench/jobs/` |
 | Interim: Sim Hours world and incidents | [interim/](interim/) |
 

@@ -98,9 +98,22 @@ After a step-up the counters reset, so the stronger model is judged on its own r
 
 What a switch loses, and how the plugin handles it:
 - **Thinking blocks.** Pi drops another model's thinking blocks after a switch (`pi-ai` `transform-messages.js`). The plugin leaves this alone.
-- **Gemini thought signatures.** Gemini 3 rejects tool-call history without them (observed: `400 … missing a thought_signature`). Only for Gemini 3+, only after a switch and only when `providerFixes.geminiSignaturePlaceholder` is true, the plugin adds Google's documented placeholder in `before_provider_request` and logs `provider_fix`. It is the one place the plugin edits a request. In the final pool it fires only when a task returns to Gemini 3.1 Flash-Lite (tier 2) after another model.
+- **Gemini thought signatures.** Gemini 3 rejects tool-call history without them (observed: `400 … missing a thought_signature`). Only for Gemini 3+, only after a switch and only when `providerFixes.geminiSignaturePlaceholder` is true, the plugin adds Google's documented placeholder in `before_provider_request` and logs `provider_fix`. In the final pool it fires only when a task returns to Gemini 3.1 Flash-Lite (tier 2) after another model.
 - **Compaction.** Pi's compaction replaces the history with a summary. The plugin treats `session_compact` as a cache reset: it clears its warm-cache state, reads the new context size and decides again on cold prices. It does not change Pi's compaction settings.
-- **Assembling context.** The plugin assembles context only for a sub-task's spec. Everything else is Pi's own context management.
+- **Assembling context.** The plugin assembles context only for a sub-task's spec (`delegate` in `index.ts`: the child starts from the spec alone). Everything else is Pi's own context management.
+
+**Every place the plugin changes what Pi sends** (`router/index.ts`). Outside sub-tasks it never changes the system prompt or the tool list.
+
+| Where | What changes | Messages? |
+|---|---|---|
+| `before_provider_request` | Adds Google's `thoughtSignature` placeholder to earlier tool-call parts (Gemini 3+, after a switch, flag on). It may also wait for a free request slot (`rate_wait`), which changes nothing. | Adds one field to existing parts. No text is added or removed. |
+| `agent_before_settle` (recovery) | After a failed call, adds one hidden `custom_message`: "The last model call failed (…). Continue the task from where it stopped." It happens at most `recovery.maxPerTask` (2) times a task. | Yes, one message per recovery. **No held-out Best trial produced one** (0 `recovery` records): Pi's own retries got past the errors. |
+| `tool_call` (floor) | Blocks an edit or write to a floored path made on a weaker model. The block reason becomes that tool call's result. | Yes, one tool result per blocked edit. None in the held-out run (no floor paths). |
+| `pi.setModel` / `pi.setThinkingLevel` in `route()` | Model and effort for the next call. | No. |
+
+**The next-call test.** Every decision record carries `appliedAtThisCall`: whether the call that follows the decision went to the model the decision chose. It is written in `message_end` by comparing the reporting model with `pending.to`. In the held-out run it was true on all 296 of Best's decision records.
+
+**Preferring a switch when the cache is cold.** There is no separate rule for this; the pricing does it. `warm()` is false after an idle gap longer than `cacheLifetimeMinutes`, below `cacheMinTokens`, or after `session_compact` (which clears `lastCallAt`). Then `nextCall()` prices *staying* cold as well, so a cheaper tier wins the horizon comparison more easily. `session_compact` also calls `route()` straight away. A sub-task always starts cold, on the tier set by its difficulty (`subtasks`). A step-down still needs the readiness condition (clean turns or slow latency), so a cold cache alone doesn't trigger one; see KNOWN_GAPS.md.
 
 ## The engineer can see and stop it
 
