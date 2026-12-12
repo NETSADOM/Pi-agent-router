@@ -58,6 +58,17 @@ Leave out `SET` and `TASKS` to run the ids in HELDOUT.md into `runs/<CONFIG>/`. 
 - **NVIDIA's free tier throttles the strongest model at a single agent's pace.** Pinned Ultra got `429 Too Many Requests` after 8 to 23 calls on three separate attempts, the last with nothing else on the key. A single probe straight after returned 200 (FAILURES.md F1). The 40 requests a minute we had assumed for the free tier did not hold.
 - **Gemini 3 rejects tool history from another model.** After a switch, Pi drops the other model's thought signatures, and Gemini 3 then returns `400 … missing a thought_signature`. Google's documented placeholder fixes it (`provider_fix`, 58 times in the held-out Best runs).
 
+## The brief's questions, answered from our runs
+
+- **When does a switch pay?** When the cache is already cold, or the price gap pays the rebuild back within 5 calls. Fusesoc, turn 3, is one example. The prefix was 3,564 tokens, under Google's 4,096 minimum, so staying on Flash-Lite had no cache to keep. Staying was estimated at $0.00104 and switching to Lightning at $0.00019, so the router switched. Over the run, the estimates came within 6% of reported usage (RESULTS.md).
+- **Is changing effort cheaper than changing model?** Yes, but it isn't free with our providers. The next call kept its cache 80% of the time after an effort change, against 98% with no change. A model switch always starts cold.
+- **Who assembles the context?** Pi does, everywhere except a sub-task. There, `delegate`'s guidelines require every file path, fact, constraint and the expected output format, because the child sees nothing else. The plugin's other changes to requests are listed in DESIGN.md (one field for Gemini, a recovery message, a blocked-edit reason).
+- **Can text in the task move the router?** Text can **raise** a floor, but never lower one. It can still move unfloored work. Words like "typo" or "docs" start a task on tier 1, and words like "refactor" or "security" start it on tier 3. So an attacker can either push a non-sensitive task onto the cheapest model, which risks a worse fix until a step-up signal fires, or push cost up, which stops at the $1.50 ceiling. They can't put `payments/` or `auth/` work below tier 3 (KNOWN_GAPS.md G17).
+- **Are we measuring routing or labels?** Task success: the repository's own tests in Harbor's verifier, not difficulty labels. We started from "routing adds nothing". On quality, the data doesn't move us off it: 1 of 5 for each configuration, a different task each time. On cost, it does: 5.2× less than A.
+- **What is the baseline doing for us?** A is the strongest model at **default** effort, which is what Copperline runs today, not a maximum-effort straw man. B shows that the cheapest model alone isn't automatically cheapest per task: it looped on one task until the timeout.
+- **Weakest term of code confidence:** Evidence (5 tasks, one run each); see DESIGN.md.
+- **Harness routing** is out of scope, as the brief says: everything here runs inside Pi.
+
 **Credits:**
 - Harbor and Pi are used as published.
 - We read [pi-jev-router](https://www.npmjs.com/package/pi-jev-router) (MIT) and Pi's `examples/extensions/subagent/` for the extension API and the sub-agent process model, and copied no code from them.
