@@ -199,8 +199,8 @@ export default function (pi: ExtensionAPI) {
       const message = String(m.errorMessage ?? "error").slice(0, 300), n = (errorsInRow.get(key) ?? 0) + 1;
       errorsInRow.set(key, n);
       const avoided = HARD_ERROR.test(message) || n >= 2;
-      // A daily quota will not come back within this task: avoid the model for the rest of it.
-      if (avoided) failedUntil.set(key, /per.?day|PerDay|daily/i.test(message) ? Infinity : Date.now() + policy.recovery.cooldownMinutes * 60_000);
+      // A daily quota or a missing subscription will not come back within this task: avoid the model for the rest of it.
+      if (avoided) failedUntil.set(key, /per.?day|PerDay|daily|\b402\b|subscription|billing/i.test(message) ? Infinity : Date.now() + policy.recovery.cooldownMinutes * 60_000);
       lastError = { model: key, message, avoided };
     } else {
       lastError = null; // a later call succeeded (for example Pi's own retry): nothing to recover

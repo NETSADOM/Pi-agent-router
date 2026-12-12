@@ -64,7 +64,7 @@ Caches are assumed to last 5 minutes after the last call, and prompts under 1,02
 
 - **Per-minute budget.** At most 40 requests a minute to each NVIDIA model and 50 a minute to Mistral (their free-tier limits, as we understand them). If a model has no requests left this minute, the router uses the nearest tier that does, never below a floor. If none does, it waits.
 - **One-off errors.** After one failed call (for example a malformed tool call), the task continues on the same model.
-- **Hard errors.** After a hard error (bad key, model not found, rate limit) or two failures in a row, that model is avoided for 5 minutes. If the provider says a daily quota is used up, it is avoided for the rest of the task. At most 2 recoveries per task.
+- **Hard errors.** After a hard error (bad key, model not found, rate limit) or two failures in a row, that model is avoided for 5 minutes. If the provider says a daily quota is used up, or that the account has no paid or free plan for it (402), it is avoided for the rest of the task. At most 2 recoveries per task.
 
 ## Sub-tasks
 
