@@ -1,0 +1,19 @@
+Inference credentials: 1 mappings across 1 trials
+pi / native default (1 trials): native authentication; base URL=unknown (configured/default); API format=Agent/SDK default (unknown)
+Skipping image OS validation for hb__d57f697c3429cbf93904b920530cb4df: docker inspect returned 1
+Running command: set -euo pipefail; curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.2/install.sh | env -u NODE_VERSION bash && export NVM_DIR="$HOME/.nvm" && \. "$NVM_DIR/nvm.sh" || true && command -v nvm &>/dev/null || { echo 'Error: NVM failed to load' >&2; exit 1; } && nvm install 22 && nvm alias default 22 && npm -v && npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0 && pi --version
+Command outputs captured
+Running command: pi_instruction_8d5d4d6d8efa4a02bc4814455945edcd="$PI_INSTRUCTION_8D5D4D6D8EFA4A02BC4814455945EDCD"; unset PI_INSTRUCTION_8D5D4D6D8EFA4A02BC4814455945EDCD; . ~/.nvm/nvm.sh; mkdir -p /logs/agent/pi/sessions && { status=$(exec 3>&1; { printf "%s" "$pi_instruction_8d5d4d6d8efa4a02bc4814455945edcd" | pi --print --mode json --session-dir /logs/agent/pi/sessions --model nvidia/nvidia/nemotron-3.5-lightning-30b-a3b 3>&- 2>&1; echo "$?" >&3; } | node -e 'const fs = require("node:fs");
+const lines = require("node:readline").createInterface({
+    input: process.stdin, crlfDelay: Infinity,
+});
+lines.on("line", line => {
+    let type;
+    try { type = JSON.parse(line)?.type; } catch { /* plain-text diagnostic */ }
+    if (type !== "message_update" && type !== "tool_execution_update") {
+        fs.writeFileSync(1, line + "\n");
+    }
+});' 3>&- > /logs/agent/pi.txt) || status=$?; if [ "$status" != 0 ]; then tail -c 8192 /logs/agent/pi.txt >&2; exit "${status:-1}"; fi; }
+Command outputs captured
+Wrote Pi trajectory to bench/jobs/heldout-B/2026-12-12__11-22-33/olofk__fusesoc-776_interface__sh2aPVF/agent/trajectory.json
+Collecting main service artifacts

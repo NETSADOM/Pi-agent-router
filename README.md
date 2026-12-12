@@ -27,6 +27,8 @@ TRP2 Week 1. A Pi extension that picks the model and reasoning effort for every 
 
 We paid $0; every cost is at list price.
 
+**Held-out headline (12 December, 5 tasks, details in [RESULTS.md](RESULTS.md)):** each configuration passed 1 of 5. Best spent $0.40 at list price, against $2.10 for A (5.2× less) and $0.81 for B. Its median latency per call was 2.7 s, against 4.8 s and 3.2 s. It lost the one task A solved (pyinfra) and had a lower cache hit rate (0.82 against 0.94). Five tasks can't separate the three configurations on quality.
+
 **Credits:**
 - Harbor and Pi are used as published.
 - We read [pi-jev-router](https://www.npmjs.com/package/pi-jev-router) (MIT) and Pi's `examples/extensions/subagent/` for the extension API and the sub-agent process model, and copied no code from them.
