@@ -20,6 +20,8 @@ Every figure below is computed by `python bench/results.py heldout` from the com
 | B | 1/5 | 0.8085 | 0.7233 | 0.0588 | 0.0264 | 0.8085 | 0.984 | 3.2 | 12.7 | 0 | 936 |
 | Best | 1/5 | **0.4017** | 0.0729 | 0.2846 | 0.0442 | **0.4017** | 0.818 | **2.7** | **10.2** | 51 | 296 |
 
+- **At the prices we paid:** **$0.00 per passed task for A, B and Best**, and $0.00 each for cached input, uncached input and output. Both keys are free tier with no billing set up. The table uses list prices so the configurations can be compared.
+  - Pi's own cost field is a catalogue figure, not a bill. It is $0 for the NVIDIA calls and $0.244 in total for Best's Gemini calls (recorded as `billedUsd`), because Pi prices Gemini from its built-in catalogue even on a free key.
 - *USD per passed task* = all spend on the 5 tasks (failed tasks included) ÷ tasks passed. It is split into what was spent on cached input, uncached input and output.
 - *Cache hit rate* = cached input tokens ÷ all input tokens.
 - *Latency per call* = Pi's session timestamp for the finished message minus the request's start timestamp.

@@ -58,6 +58,16 @@ Leave out `SET` and `TASKS` to run the ids in HELDOUT.md into `runs/<CONFIG>/`. 
 - **NVIDIA's free tier throttles the strongest model at a single agent's pace.** Pinned Ultra got `429 Too Many Requests` after 8 to 23 calls on three separate attempts, the last with nothing else on the key. A single probe straight after returned 200 (FAILURES.md F1). The 40 requests a minute we had assumed for the free tier did not hold.
 - **Gemini 3 rejects tool history from another model.** After a switch, Pi drops the other model's thought signatures, and Gemini 3 then returns `400 … missing a thought_signature`. Google's documented placeholder fixes it (`provider_fix`, 58 times in the held-out Best runs).
 
+## Explaining a decision
+
+`python bench/explain.py traces/Best/<task>.jsonl [turn ...]` prints decision records in plain words: which model ran, which rule fired and why, the engine's advice, the signals, the estimated cost of staying against switching, and what the provider then reported. `python bench/explain.py --sample 5` draws five decisions at random from all the Best traces.
+
+## Related work found since 5 December
+
+- **[pi-smart-router](https://pi.dev/packages/pi-smart-router)** (version 1.5.0, published 21 November 2026; it predates 5 December, but the brief's survey doesn't list it). It is an auto-model router for Pi that is "cache-aware" by **pinning the model for the session**. Its notes reject turn-by-turn routing because it destroys the cache, and it breaks the pin on compaction or overflow.
+- Its fork, [pi-router-pintar](https://pi.dev/packages/pi-router-pintar), adds loop-escalation detection.
+- **How ours differs:** neither prices an individual switch against the warm cache, routes sub-tasks or reports held-out results. Our data partly backs their choice: switching lowered Best's cache hit rate from 0.94 to 0.82 (RESULTS.md). It also shows the price gap in our pool paid for those rebuilds many times over.
+
 ## The brief's questions, answered from our runs
 
 - **When does a switch pay?** When the cache is already cold, or the price gap pays the rebuild back within 5 calls. Fusesoc, turn 3, is one example. The prefix was 3,564 tokens, under Google's 4,096 minimum, so staying on Flash-Lite had no cache to keep. Staying was estimated at $0.00104 and switching to Lightning at $0.00019, so the router switched. Over the run, the estimates came within 6% of reported usage (RESULTS.md).

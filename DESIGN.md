@@ -48,7 +48,7 @@ prefix × (hit × cacheReadPrice + (1 − hit) × (cacheWritePrice if charged, e
 - **`hit` is 0 when the cache is cold** (`warm()`): the model's last call was longer ago than `cacheLifetimeMinutes`, the prefix is under `cacheMinTokens`, or a compaction has cleared `lastCallAt`.
 - **Payback check (`horizon()`):** a step-down happens only if a cheaper tier costs less over the next 5 calls (`paybackCalls`), with the first call on the new model priced cold. Otherwise the router keeps the model and lowers only the effort (`effort_only_no_payback`).
 
-`route()` logs `estimateUsd.stay`, `estimateUsd.switch` and `estimateUsd.horizon` before the call. `message_end` adds what the provider reported: `actual.input` (uncached), `cacheRead`, `cacheWrite`, `output`, the list-price `costUsd` and the billed `billedUsd`.
+`route()` logs `estimateUsd.stay`, `estimateUsd.switch` and `estimateUsd.horizon` before the call. `message_end` adds what the provider reported: `actual.input` (uncached), `cacheRead`, `cacheWrite`, `output`, the list-price `costUsd` and Pi's own catalogue figure `billedUsd` (not a charge on our free keys).
 
 **How the estimates held up:**
 - **Held-out run:** the estimates totalled $0.428 against $0.402 reported (−6%), with a median error of 25% per call. The per-call error comes mainly from the prompt growing before the call (RESULTS.md).
