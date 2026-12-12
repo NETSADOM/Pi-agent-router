@@ -20,8 +20,7 @@ export interface Policy {
   cacheLifetimeMinutes: Record<string, number>;
   cacheMinTokens: Record<string, number>;
   cacheHitPrior: Record<string, number>;
-  recovery: { maxPerTask: number; cooldownMinutes: number };
-  providerFixes: { geminiSignaturePlaceholder: boolean };
+  errors: { cooldownMinutes: number };
   // List prices per model (USD per million tokens). Used for every estimate and receipt when present; Pi's catalog otherwise.
   prices?: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number; tiers?: { inputTokensAbove: number; input: number; output: number; cacheRead: number; cacheWrite: number }[] }>;
 }

@@ -22,9 +22,8 @@
 - **`rules`** uses no LLM: ticket keywords on the first call, run signals after that. It is the engine for Best.
 - **`llm`** sends the same signals to Nemotron Lightning and falls back to `rules` on failure (`llm>rules`). We didn't use Jev; this is our hosted-model engine.
 - **Swapping engines:** `engine` in `policy.json`. The policy code doesn't change.
-- **Advice is only advice.** `choose()` applies the cost ceiling, the step-up triggers, the first-call rule, the floors (`lowestAllowed`, computed after the advice), step-down readiness and the payback check. `decide()` then moves to the nearest tier with requests left, never below the floor. Advice below `minConfidence` never moves the model. Task text can only raise a floor (`floorIn`, `raiseFloor`).
-
-**Step up** on any one of: 2 failed commands in a row; 2 failing test runs after an edit; 4 edits to one file; 10 turns without progress (`trouble()`). The counters reset after a step-up. **Step down** needs 3 clean turns, or a call slower than 40 s, plus confidence ≥ 0.6, plus payback (below).
+- **The engine recommends; the policy enforces.** `choose()` applies the floors (`lowestAllowed`) after the advice, and `decide()` never goes below them. Each POLICY.md rule is mapped to its function in POLICY.md's last table.
+- **Signals:** step up on 2 failed commands in a row, 2 failing test runs after an edit, 4 edits to one file, or 10 turns without progress (`trouble()`). Step down after 3 clean turns or a slow call, at confidence ≥ 0.6, and only if it pays.
 
 ## Two levels of routing
 
@@ -52,12 +51,19 @@ prefix × (hit × cacheReadPrice + (1 − hit) × (cacheWritePrice if charged, e
 
 **How the estimates held up:**
 - **Held-out run:** the estimates totalled $0.428 against $0.402 reported (−6%), with a median error of 25% per call. The per-call error comes mainly from the prompt growing before the call (RESULTS.md).
-- **The brief's example:** with a 60,000-token prefix, reads at 0.05× and writes at 1.25×, staying costs 3,000 token-equivalents and switching to a model at one fifth the price costs 15,000.
 - **Our pool:** NVIDIA and Google charge no write premium, so a rebuild costs the plain input price.
 - **When a switch pays:** when the cache is already cold (first call, idle gap, compaction, sub-task). Then `warm()` prices *staying* cold too, and since policy version 9 an explicit rule acts on it.
-  - **Idle gap or compaction:** `route()` sets `cacheCold` when the current model served earlier calls but its last call is older than `cacheLifetimeMinutes`, or a compaction cleared `lastCallAt`. `choose()` then skips the clean-turn wait and steps down to the advised tier (`firstCall.unsureTier` if the advice is unsure) through `cheaperThatPays()`, logged as `step_down:cold_cache`. A new prompt after an idle gap is routed in `before_agent_start`, and a compaction in `session_compact`.
-  - **Sub-task start:** `delegate` always picks the sub-task's own tier (`subtasks`), because the child starts cold.
-  - **Tests:** 6 in `router/test.mjs`. The held-out runs used version 8, so their traces don't show this rule.
+  - **Idle gap or compaction:** `route()` sets `cacheCold` (the last call is older than `cacheLifetimeMinutes`, or `session_compact` cleared `lastCallAt`). `choose()` then steps down without waiting for clean turns, if `cheaperThatPays()` (`step_down:cold_cache`). Both cases reach `route()`, through `before_agent_start` and `session_compact`.
+  - **Sub-task start:** `delegate` picks the child's own tier (`subtasks`).
+  - The held-out runs used version 8 and don't show this rule. It is covered by tests in `router/test.mjs`.
+
+**Worked example: one real switch** (`traces/Best/olofk__fusesoc-776_interface.jsonl`, turn 3, `python bench/explain.py <that file> 3`):
+- **Before the decision:** the model was Gemini Flash-Lite (tier 2). The record's `inputs.prefixTokens` was **3,564** and `cleanTurnsInRow` was 3. The `rules` engine advised tier 1 at confidence 0.65.
+- **Why the step-down was allowed:** 3 clean turns made it ready, and 0.65 ≥ 0.6.
+- **Staying, next call:** 3,564 is under Google's 4,096-token minimum, so the prefix is uncached: 3,564 × $0.25/M + ~99 output tokens × $1.50/M = **$0.00104**.
+- **Switching, next call:** Lightning cold: 3,564 × $0.05/M + 99 × $0.16/M = **$0.00019**.
+- **Over 5 calls (`horizon`):** tier 1 **$0.00068** (1 cold call plus 4 at the 0.5 prior hit rate), tier 2 **$0.00519** (5 uncached), tier 3 **$0.00711**. Tier 1 is cheapest and below staying, so the rule was `step_down`.
+- **Reported:** the next call's prompt was **8,337** tokens, after a tool result was added: 0 cached, 341 output, **$0.00047**. The estimate prices the last prompt size, so it came in low, and staying would have been about twice as dear.
 
 **Effort against model:**
 - **Design:** an effort change keeps the model, so the router prefers it when no switch pays back.
@@ -68,27 +74,22 @@ prefix × (hit × cacheReadPrice + (1 − hit) × (cacheWritePrice if charged, e
 **What a switch loses:**
 - **Cache:** the whole prefix (priced, above).
 - **Thinking:** the old model's thinking blocks, which Pi drops (`pi-ai` `transform-messages.js`).
-- **Gemini 3 signatures:** Gemini 3 needs thought signatures that Pi has dropped, and returns `400 … missing a thought_signature` without them. See the placeholder below.
+- **Gemini 3 signatures:** Gemini 3 needs its own thought signatures on earlier tool calls, which Pi drops for another model, and returns `400 … missing a thought_signature` without them. Since version 9 the router doesn't patch the request for this. `historyOk()` in `fits()` keeps Gemini 3 out once another model has answered in the task.
 
 **Compaction.** `session_compact` replaces the history with a summary, and the plugin treats it as a cache reset. It clears `lastCallAt`, reads the new context size, logs `compaction` and calls `route()` on cold prices. Pi's compaction settings are untouched.
 
-**Every change to what Pi sends** (`index.ts`). Outside sub-tasks the plugin never touches the system prompt or the tool list.
+**Pi's context is left alone outside sub-tasks (version 9).** The plugin changes no message, system prompt or tool list in any request.
+- `before_provider_request` only waits for a free request slot (`rate_wait`) and returns nothing, so Pi sends its own payload.
+- There is no `agent_before_settle` handler, so no message is ever added to keep a run going. After an error, Pi's own retry goes to the model chosen at `turn_end` (FAILURES.md F1).
+- **The only gate is the floor.** The `tool_call` handler refuses an `edit` or `write` under `payments/` or `auth/` made on a weaker model, through Pi's standard tool-block result, switches up, and lets the stronger model redo it. It changes no request content; it refuses one tool action, which is the floor's purpose. There were 0 `edit_blocked` events in the held-out runs.
 
-| Hook | Change | Held-out count |
-|---|---|---|
-| `before_provider_request` | Adds Google's documented `thoughtSignature` placeholder to earlier tool-call parts. Only for Gemini 3+, only after a switch, only with `providerFixes` on. No text changes. May also wait for a request slot | 58 `provider_fix` |
-| `agent_before_settle` | After a failed call, adds one hidden message: "The last model call failed (…). Continue the task." At most 2 a task | 0 `recovery` |
-| `tool_call` | Blocks a floored edit made on a weaker model; the reason becomes the tool result | 0 `edit_blocked` |
+**Version 8, which ran the held-out tasks, did change requests.** It added Google's `thoughtSignature` placeholder in `before_provider_request` (58 `provider_fix` events in `traces/Best/`) and had a recovery message (0 used). Version 9 removed both. The tests now check that the payload is untouched and that there is no settle handler.
 
 ## Engineer controls and traces
 
 - **Live view:** a status line, and `/route` for the last 5 decisions in words.
 - **Off switch:** `/route off` pins configuration A's model and stops routing; `/route on` resumes (`registerCommand("route")`).
 - **Receipt** (`agent_settled`): model mix, cost, cache hit rate, switches, and the estimated cost if pinned to A's model, labelled "(estimate)".
-- **Records:** one JSONL record per decision, with the inputs, advice, rule, from/to, effort, estimates, `appliedAtThisCall` and actual usage. `traces/Best/` adds each task's outcome. A new policy version can be replayed against them.
+- **Records:** one JSONL record per decision (inputs, advice, rule, from/to, effort, estimates, `appliedAtThisCall`, actual usage, plus the error text in version 9). `traces/Best/` adds the outcome.
 
-## Weakest term, and what is ours
-
-**Weakest term.** Of Intent × Guiderails × Verification × Evidence, our weakest is **Evidence**: 5 held-out tasks, one run each, so one task is 20 points of pass rate.
-
-**What is ours.** All of `router/`, `bench/`, `scripts/`, the documents and `interim/` were written with AI agents, and we checked them against the code and the runs. We read pi-jev-router and Pi's subagent example, and copied no code from either.
+**Weakest term** of Intent × Guiderails × Verification × Evidence: **Evidence** (5 held-out tasks, one run each). Credits and what is ours: README.md.

@@ -8,12 +8,12 @@ const dir = mkdtempSync(join(tmpdir(), "router-test-"));
 process.env.PI_ROUTER_TRACE_DIR = dir;
 const base = JSON.parse(readFileSync(new URL("./policy.json", import.meta.url), "utf8"));
 // The tests check the routing logic on a fixed pool with known prices and limits, whatever pool policy.json uses.
-base.models = { 3: "google/gemini-3.1-pro-preview", 2: "google/gemini-3-flash-preview", 1: "groq/openai/gpt-oss-120b" };
+base.models = { 3: "google/gemini-2.5-pro", 2: "google/gemini-2.5-flash-lite", 1: "groq/openai/gpt-oss-120b" }; // Gemini 2.5: the Gemini 3 history rule is tested on its own pool
 base.pinnedModel = base.models[3];
 base.limits = {
   "groq/openai/gpt-oss-120b": { maxPrefixTokens: 7000, requestsPerMinute: 30 },
-  "google/gemini-3.1-pro-preview": { requestsPerMinute: 5 }, // free-tier budget, to test the limiter
-  "google/gemini-3-flash-preview": { requestsPerMinute: 5 },
+  "google/gemini-2.5-pro": { requestsPerMinute: 5 }, // free-tier budget, to test the limiter
+  "google/gemini-2.5-flash-lite": { requestsPerMinute: 5 },
 };
 base.cacheLifetimeMinutes = { google: 5, groq: 120 };
 base.cacheMinTokens = { google: 4096, groq: 0 };
@@ -30,10 +30,11 @@ const waits = []; // the rate limiter's waits, run instantly
 const realTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (f, ms) => (ms > 1000 ? (waits.push(ms), realTimeout(f, 0)) : realTimeout(f, ms));
 
-const PRO = "google/gemini-3.1-pro-preview", FLASH = "google/gemini-3-flash-preview", GROQ = "groq/openai/gpt-oss-120b";
+const PRO = "google/gemini-2.5-pro", FLASH = "google/gemini-2.5-flash-lite", GROQ = "groq/openai/gpt-oss-120b", FLASH3 = "google/gemini-3-flash-preview";
 const prices = { // Pi 1.8.0 catalog, $/M tokens
   [PRO]: { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 0, tiers: [{ inputTokensAbove: 200000, input: 4, output: 18, cacheRead: 0.4, cacheWrite: 0 }] },
   [FLASH]: { input: 0.5, output: 3, cacheRead: 0.05, cacheWrite: 0 },
+  [FLASH3]: { input: 0.5, output: 3, cacheRead: 0.05, cacheWrite: 0 },
   [GROQ]: { input: 0.33, output: 0.71, cacheRead: 0.17, cacheWrite: 0 },
   "google/gemini-2.5-flash": { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
 };
@@ -130,7 +131,7 @@ section("step-down and the stay-versus-switch estimate");
   ok(t.model() === PRO && rules(t).includes("hold_not_ready"), "mid-task, one clean turn is not enough to step down (hold_not_ready)");
 }
 { // no cheaper model pays back: keep the model (and its cache), lower only the effort
-  const SAME = "google/gemini-3.1-pro-preview-customtools";
+  const SAME = "google/gemini-2.5-pro-customtools";
   prices[SAME] = prices[PRO]; // same price as Pro: switching only loses the warm cache
   const t = session({ plugin: await load({ models: { 3: PRO, 2: SAME, 1: SAME } }) });
   await t.start("Refactor the parser"); // hard ticket: stays on Pro
@@ -161,7 +162,7 @@ section("floors: payments and auth");
 }
 {
   const t = session({ keys: false });
-  t.ctx.model = { provider: "google", id: "gemini-3-flash-preview", cost: prices[FLASH] };
+  t.ctx.model = { provider: "google", id: "gemini-2.5-flash-lite", cost: prices[FLASH] };
   await t.h.session_start({}, t.ctx);
   ok((await t.h.tool_call({ toolName: "write", input: { path: "auth/login.py", content: "" } }, t.ctx)) === undefined,
     "with no key for Pro the edit is not blocked (blocking would loop); a switch_failed is logged");
@@ -247,8 +248,10 @@ section("cache: actual provider usage, compaction resets it");
 section("a cold cache is a free moment to switch");
 {
   const later = async (t, minutes, fn) => { const realNow = Date.now; Date.now = () => realNow() + minutes * 60_000; try { await fn(); } finally { Date.now = realNow; } };
-  const onPro = async (plugin) => { // hard ticket: top tier, warm, one clean turn (not enough to step down normally)
-    const t = session(plugin ? { plugin } : {});
+  const G25 = "google/gemini-2.5-flash";
+  const cold = await load({ models: { 3: PRO, 2: G25, 1: GROQ } }); // tier 2 without Gemini 3's history rule
+  const onPro = async (plugin = cold) => { // hard ticket: top tier, warm, one clean turn (not enough to step down normally)
+    const t = session({ plugin });
     await t.start("Refactor the parser");
     await t.call(20000, 0.9); await t.turnEnd(read);
     return t;
@@ -263,7 +266,7 @@ section("a cold cache is a free moment to switch");
   await later(t, 10, () => t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx)); // 10 minutes idle: Google's 5-minute cache is gone
   await t.call(20000, 0);
   d = t.traces().filter((r) => r.rule).at(-1);
-  ok(d.rule === "step_down:cold_cache" && t.model() === FLASH && d.inputs.cacheCold === true,
+  ok(d.rule === "step_down:cold_cache" && t.model() === G25 && d.inputs.cacheCold === true,
     `after an idle gap longer than the cache lifetime it steps down at once, no clean turns needed (${d.rule} to ${t.model()})`);
   ok(d.estimateUsd.horizon[2] < d.estimateUsd.horizon[3], `still only because it pays: 5 calls $${d.estimateUsd.horizon[2]} vs $${d.estimateUsd.horizon[3]} staying cold`);
 
@@ -274,14 +277,14 @@ section("a cold cache is a free moment to switch");
   d = t.traces().find((r) => r.at === "after_compaction");
   ok(d?.rule === "step_down:cold_cache" && d.inputs.cacheCold === true, `after a compaction the same rule fires (${d?.rule})`);
 
-  t = session();
+  t = session({ plugin: cold });
   await t.start("Refactor services/payments/fees.py");
   await t.call(20000, 0.9); await t.turnEnd(read);
   await later(t, 10, () => t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx));
   await t.call(20000, 0);
   ok(t.model() === PRO, `a cold cache never moves payments/ work below its floor (${t.traces().filter((r) => r.rule).at(-1).rule})`);
 
-  t = await onPro(await load({ stepDown: { cleanTurnsInRow: 3, whenCacheCold: false } }));
+  t = await onPro(await load({ models: { 3: PRO, 2: G25, 1: GROQ }, stepDown: { cleanTurnsInRow: 3, whenCacheCold: false } }));
   await later(t, 10, () => t.h.before_agent_start({ prompt: "Now also handle empty input" }, t.ctx));
   await t.call(20000, 0);
   ok(t.model() === PRO, "with stepDown.whenCacheCold off, a cold cache alone does not switch");
@@ -305,62 +308,48 @@ section("request budget");
   ok(waits.length === 1 && waits[0] > 50000 && waits[0] <= 60250, `and waits for a slot instead of taking a 429 (${waits[0]} ms, logged as rate_wait)`);
 }
 
-section("provider fix: Gemini signature placeholder, only when needed");
+section("Pi's requests are never changed outside sub-tasks");
 {
-  const payload = () => ({ contents: [
-    { role: "user", parts: [{ text: "go" }] },
-    { role: "model", parts: [{ functionCall: { name: "read" } }, { functionCall: { name: "read" } }] },
-    { role: "model", parts: [{ functionCall: { name: "edit" }, thoughtSignature: "abcd" }] },
-  ] });
-  const t = session();
-  await t.start("Refactor the parser"); // hard ticket: stays on the starting model, so no switch has happened
-  ok((await t.h.before_provider_request({ payload: payload() }, t.ctx)) === undefined, "no switch yet: the request is untouched");
-  const g = await onGroq(); // one switch made
+  const payload = { contents: [{ role: "model", parts: [{ functionCall: { name: "read" } }] }] };
+  const g = await onGroq(); // a switch has happened
   g.ctx.model = { provider: "google", id: "gemini-3-flash-preview", cost: prices[FLASH] };
-  const out = await g.h.before_provider_request({ payload: payload() }, g.ctx);
-  ok(out?.contents[1].parts[0].thoughtSignature === "skip_thought_signature_validator" && !out.contents[1].parts[1].thoughtSignature,
-    "after a switch, on Gemini 3: placeholder on the first call of each unsigned step");
-  ok(out?.contents[2].parts[0].thoughtSignature === "abcd", "a real signature is kept");
-  ok(g.traces().some((x) => x.event === "provider_fix" && x.steps === 1), "the fix is logged (provider_fix, 1 step)");
-  g.ctx.model = { provider: "google", id: "gemini-2.5-flash", cost: prices["google/gemini-2.5-flash"] };
-  ok((await g.h.before_provider_request({ payload: payload() }, g.ctx)) === undefined, "Gemini 2.x is untouched");
-  g.ctx.model = { provider: "groq", id: "openai/gpt-oss-120b", cost: prices[GROQ] };
-  ok((await g.h.before_provider_request({ payload: { messages: [] } }, g.ctx)) === undefined, "Groq is untouched");
-  const off = session({ plugin: await load({ providerFixes: { geminiSignaturePlaceholder: false } }) });
-  await off.start("Fix the typo in README");
-  for (let i = 0; i < 3; i++) await off.turn(read);
-  off.ctx.model = { provider: "google", id: "gemini-3-flash-preview", cost: prices[FLASH] };
-  ok((await off.h.before_provider_request({ payload: payload() }, off.ctx)) === undefined, "with the fix disabled in policy.json nothing is changed");
+  ok((await g.h.before_provider_request({ payload }, g.ctx)) === undefined && !payload.contents[0].parts[0].thoughtSignature,
+    "before_provider_request returns nothing and leaves the payload as Pi built it, even on Gemini 3 after a switch");
+  ok(g.h.agent_before_settle === undefined, "no agent_before_settle handler: the router never adds a message to keep a run going");
+  ok(!g.traces().some((x) => x.event === "provider_fix" || x.event === "recovery"), "no provider_fix or recovery events");
+}
+{ // Gemini 3 needs its own thought signatures in the history: it takes calls only while no other model has answered
+  const g3 = await load({ models: { 3: PRO, 2: FLASH3, 1: GROQ } });
+  const t = session({ plugin: g3 });
+  await t.start("Fix the typo in README"); // cheapest tier first: Groq answers
+  for (let i = 0; i < 3; i++) await t.turn(read);
+  for (let i = 0; i < 2; i++) await t.turn([{ name: "bash", arguments: { command: "make" } }], [{ isError: true, content: [{ text: "error" }] }]);
+  await t.call();
+  const up = t.traces().find((r) => r.rule?.startsWith("step_up"));
+  ok(up && t.model() === PRO && up.rule.endsWith(">model_unavailable"), `a step-up from Groq skips Gemini 3 Flash (its history would lack signatures) and goes to Pro (${up?.rule})`);
+  const f = session({ plugin: g3 });
+  await f.start("Implement the export feature"); // the first call goes to Gemini 3 Flash: nothing else has answered yet
+  await f.call();
+  ok(f.model() === FLASH3, "a task that starts on Gemini 3 runs on it");
 }
 
-section("errors: a second chance on the same model, hard errors switch");
+section("errors: Pi retries, the router moves off a failing model");
 {
   const t = await onGroq();
-  const fail = (msg) => t.h.message_end({ message: { role: "assistant", provider: t.ctx.model.provider, model: t.ctx.model.id, stopReason: "error",
-    errorMessage: msg, usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: { total: 0 } } } }, t.ctx);
-  await fail("Failed to parse tool call arguments as JSON");
-  const r1 = await t.h.agent_before_settle({ entries: [] }, t.ctx);
-  ok(r1?.continue === true && t.model() === GROQ, "a one-off error: continue on the same model");
-  ok(r1?.entries?.[0]?.content.includes("Failed to parse"), "the agent is told the last call failed");
-  await fail("Failed to parse tool call arguments as JSON");
-  const r2 = await t.h.agent_before_settle({ entries: [] }, t.ctx);
-  ok(r2?.continue === true && t.model() !== GROQ, `the same error again: move off Groq to ${t.model()}`);
-  await fail("x"); ok((await t.h.agent_before_settle({ entries: [] }, t.ctx)) === undefined, "a third recovery is refused (maxPerTask 2)");
+  const fail = (m, msg) => m.h.message_end({ message: { role: "assistant", provider: m.ctx.model.provider, model: m.ctx.model.id, stopReason: "error",
+    errorMessage: msg, usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: { total: 0 } } } }, m.ctx);
+  await fail(t, "Failed to parse tool call arguments as JSON"); await t.turnEnd();
+  ok(t.model() === GROQ, "a one-off error: Pi's retry stays on the same model");
+  await fail(t, "Failed to parse tool call arguments as JSON"); await t.turnEnd();
+  ok(t.model() !== GROQ, `the same error twice: the next decision moves off Groq, to ${t.model()}`);
+  await t.call();
   const k = await onGroq();
-  await k.h.message_end({ message: { role: "assistant", provider: "groq", model: "openai/gpt-oss-120b", stopReason: "error",
-    errorMessage: "401 Invalid API Key", usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } } }, k.ctx);
-  await k.h.agent_before_settle({ entries: [] }, k.ctx);
-  ok(k.model() !== GROQ, `a hard error (401) switches at once, to ${k.model()}`);
-  const p = session();
-  await p.start("x");
-  await p.h.message_end({ message: { role: "assistant", provider: "google", model: "gemini-3.1-pro-preview", stopReason: "error", errorMessage: "503", usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } } }, p.ctx);
-  await p.call();
-  ok((await p.h.agent_before_settle({ entries: [] }, p.ctx)) === undefined, "an error Pi's own retry already fixed is not recovered again");
-  // A daily quota does not come back within the task: the model is avoided for the rest of it, not for 5 minutes.
+  await fail(k, "401 Invalid API Key"); await k.turnEnd(); await k.call();
+  ok(k.model() !== GROQ, `a hard error (401) moves off the model at once, to ${k.model()}`);
+  const e = k.traces().find((r) => r.stopReason === "error");
+  ok(e?.error?.includes("401"), "the decision record keeps the error text");
   const q = await onGroq();
-  await q.h.message_end({ message: { role: "assistant", provider: "groq", model: "openai/gpt-oss-120b", stopReason: "error",
-    errorMessage: "429 RESOURCE_EXHAUSTED: Quota exceeded for metric GenerateRequestsPerDayPerProjectPerModel-FreeTier", usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } } }, q.ctx);
-  await q.h.agent_before_settle({ entries: [] }, q.ctx);
+  await fail(q, "429 RESOURCE_EXHAUSTED: Quota exceeded for metric GenerateRequestsPerDayPerProjectPerModel-FreeTier"); await q.turnEnd();
   const realNow = Date.now;
   Date.now = () => realNow() + 60 * 60_000; // an hour later: a 5-minute cooldown would be long over
   try { for (let i = 0; i < 5; i++) await q.turn(read); } finally { Date.now = realNow; }
@@ -427,7 +416,7 @@ section("a delegated sub-task's child Pi does not route on its own");
   const childPlugin = await load();
   delete process.env.PI_ROUTER_CHILD;
   const t = session({ plugin: childPlugin });
-  t.ctx.model = { provider: "google", id: "gemini-3-flash-preview", cost: prices[FLASH] };
+  t.ctx.model = { provider: "google", id: "gemini-2.5-flash-lite", cost: prices[FLASH] };
   await t.start("Fix the typo in README"); // easy text: a routing parent would step down after 3 clean turns
   for (let i = 0; i < 4; i++) await t.turn(read);
   ok(t.setModels.length === 0 && t.model() === FLASH, "the child stays on the model its parent chose, even after clean turns");

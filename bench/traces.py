@@ -4,7 +4,7 @@ Each record is the router's own line from runs/Best/*/<task>__*/agent/router/dec
   taskOutcome   "pass" or "fail", from the trial's result.json (verifier reward 1.0 = pass)
   run           the trial directory the record came from
 Decision records carry the engine's inputs and advice, the rule that fired, the stay and switch estimates (estimateUsd) and
-the usage the provider reported for the next call (actual). The router's other events (loaded, provider_fix, receipt) are kept too.
+the usage the provider reported for the next call (actual). The router's other events (loaded, receipt, and provider_fix from policy version 8) are kept too.
 
   python bench/traces.py
 """

@@ -1,6 +1,6 @@
 {
   "version": 9,
-  "_changes": "9 (12 Dec, after the held-out runs, which used version 8): stepDown.whenCacheCold - when the current model's cache is cold (idle gap past cacheLifetimeMinutes, or a compaction) a step-down no longer waits for clean turns, as on the first call; the payback check and floors still apply. 8 (11-12 Dec): NVIDIA + Google pool on free tiers (Gemini's free tier allows about 20 requests a day per model: too few for configuration A, enough for tier 2); list prices in 'prices'; a daily quota or billing error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
+  "_changes": "9 (12 Dec, after the held-out runs, which used version 8): stepDown.whenCacheCold - when the current model's cache is cold (idle gap past cacheLifetimeMinutes, or a compaction) a step-down no longer waits for clean turns, as on the first call; the payback check and floors still apply. Also in 9: the plugin no longer changes Pi's requests outside sub-tasks - the Gemini thought-signature placeholder is gone (Gemini 3 now takes calls only while no other model has answered in the task) and the hidden recovery message after a failed call is gone (Pi's own retry, routed away from a failing model at turn_end, does that job). 8 (11-12 Dec): NVIDIA + Google pool on free tiers (Gemini's free tier allows about 20 requests a day per model: too few for configuration A, enough for tier 2); list prices in 'prices'; a daily quota or billing error avoids the model for the rest of the task. 7: gemini-4-hydrogen as tier 3. 6 (9 Dec): firstCall. 5 (9 Dec): NVIDIA Nemotron replaces Groq as tier 1.",
   "_read_me": "Routing rules for Copperline's Pi router. Each rule has a _why. Tier 3 is the strongest model, tier 1 the cheapest. The decision engine only gives advice; these rules decide.",
   "models": {
     "3": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
@@ -86,15 +86,10 @@
     "google": 0.5
   },
   "_why_cache_prior": "Share of a warm prefix expected to come from cache before this session has any data. After the first call that could hit the cache, the router uses the share the provider actually reported (cached tokens / prefix tokens). Compaction makes every cache cold.",
-  "providerFixes": {
-    "geminiSignaturePlaceholder": true
-  },
-  "_why_provider_fixes": "Gemini 3 rejects a request (400) when a tool call in the current task has no thought signature, and Pi drops another model's signatures after a switch. When true, and only for Gemini 3+ after a switch, the router marks those steps with Google's documented placeholder and logs a 'provider_fix' event. Set false to see the raw provider behaviour.",
-  "recovery": {
-    "maxPerTask": 2,
+  "errors": {
     "cooldownMinutes": 5
   },
-  "_why_recovery": "When a call fails (a provider error, a quota, a malformed tool call), Pi ends the run. After a one-off error the router continues on the same model (a second chance). After a hard error (bad key, 404, quota, 429) or a second error in a row, it avoids that model for cooldownMinutes, re-routes to the nearest tier that can take the call (never below a floor) and asks Pi to continue. At most maxPerTask times per task, so a broken setup cannot loop.",
+  "_why_errors": "One failed call gets Pi's own retry on the same model. A hard error (bad key, rate limit, quota, model gone) or a second failure in a row keeps that model out for this many minutes, so the next routing decision sends the retry to another tier. A daily quota or a billing error (402) keeps it out for the rest of the task. The router never adds a message to the conversation to keep a run going.",
   "prices": {
     "nvidia/nvidia/nemotron-3-ultra-550b-a55b": {
       "input": 0.5,

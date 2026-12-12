@@ -100,7 +100,13 @@ export default function (pi: ExtensionAPI) {
   const errorsInRow = new Map<string, number>();
   const hasBudget = (key: string) => sentLastMinute(key).length < (policy.limits[key]?.requestsPerMinute ?? Infinity)
     && Date.now() >= (failedUntil.get(key) ?? 0);
-  let lastError: { model: string; message: string; avoided: boolean } | null = null, recoveries = 0, lastStop: string | null = null;
+  // Gemini 3 rejects tool-call history without its own thought signatures, and Pi drops another model's signatures.
+  // Rather than edit the request, Gemini 3 takes calls only while no other model has answered in this task.
+  const historyOk = (key: string) => {
+    const [provider, ...rest] = key.split("/");
+    return provider !== "google" || geminiMajor(rest.join("/")) < 3 || ![...calledOnce].some((k) => k !== key);
+  };
+  let lastStop: string | null = null, lastErrorText: string | null = null;
   const raiseFloor = (text: string) => {
     const f = floorIn(text);
     if (f && f.tier > floor) { floor = f.tier; floorRule = f.rule; }
@@ -134,7 +140,7 @@ export default function (pi: ExtensionAPI) {
     const nextCall = (t: Tier) => callCost(cost(t), s.prefixTokens, warm(key(t)) ? hitRate(providerOf(key(t))) : 0, lastOutput);
     const horizon = (t: Tier) => nextCall(t) + (policy.noSwitch.paybackCalls - 1)
       * callCost(cost(t), s.prefixTokens, cacheable(key(t)) ? hitRate(providerOf(key(t))) : 0, lastOutput);
-    const fits = (t: Tier) => s.prefixTokens <= (policy.limits[key(t)]?.maxPrefixTokens ?? Infinity) && hasBudget(key(t));
+    const fits = (t: Tier) => s.prefixTokens <= (policy.limits[key(t)]?.maxPrefixTokens ?? Infinity) && hasBudget(key(t)) && historyOk(key(t));
     // The current model's cache is cold: it served earlier calls, but its last one is older than the cache lifetime, or a compaction reset it.
     const since = lastCallAt.get(key(tier));
     const cacheCold = s.turn > 0 && calledOnce.has(key(tier))
@@ -201,20 +207,21 @@ export default function (pi: ExtensionAPI) {
     record(key, u);
     lastStop = m.stopReason;
     if (m.stopReason === "error") {
-      // One-off errors (a malformed tool call, a 5xx Pi gave up on) get one more try on the same model; hard errors or a second one in a row move off it.
+      // One-off errors (a malformed tool call, a 5xx) get Pi's own retry on the same model; hard errors or a second one in a row
+      // keep the model out, so the next routing decision (turn_end, before Pi retries) moves the call to another tier.
       const message = String(m.errorMessage ?? "error").slice(0, 300), n = (errorsInRow.get(key) ?? 0) + 1;
       errorsInRow.set(key, n);
       const avoided = HARD_ERROR.test(message) || n >= 2;
       // A daily quota or a missing subscription will not come back within this task: avoid the model for the rest of it.
-      if (avoided) failedUntil.set(key, /per.?day|PerDay|daily|\b402\b|subscription|billing/i.test(message) ? Infinity : Date.now() + policy.recovery.cooldownMinutes * 60_000);
-      lastError = { model: key, message, avoided };
+      if (avoided) failedUntil.set(key, /per.?day|PerDay|daily|\b402\b|subscription|billing/i.test(message) ? Infinity : Date.now() + policy.errors.cooldownMinutes * 60_000);
+      lastErrorText = message;
     } else {
-      lastError = null; // a later call succeeded (for example Pi's own retry): nothing to recover
+      lastErrorText = null;
       errorsInRow.delete(key);
     }
     if (pending) {
       if (m.stopReason !== "error") { estimated += pending.estimateUsd.switch; actual += listUsd(key, u); }
-      trace({ ...pending, model: key, appliedAtThisCall: key === pending.to, stopReason: m.stopReason,
+      trace({ ...pending, model: key, appliedAtThisCall: key === pending.to, stopReason: m.stopReason, ...(m.stopReason === "error" ? { error: lastErrorText } : {}),
         actual: { input: u.input, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, output: u.output, costUsd: listUsd(key, u), billedUsd: u.cost?.total ?? 0, latencyS: lastLatencyS } });
       pending = null;
     }
@@ -258,21 +265,7 @@ export default function (pi: ExtensionAPI) {
       trace({ event: "rate_wait", session: ctx.sessionManager.getSessionId(), model: key, waitMs });
       await new Promise((r) => setTimeout(r, waitMs));
     }
-    sentLastMinute(key).push(Date.now());
-    // Gemini 3 rejects tool calls without a thought signature in the current task, and Pi strips another model's
-    // signatures after a switch. Only then, and only for Gemini 3+, mark those steps with Google's placeholder
-    // for history from another model (ai.google.dev/gemini-api/docs/thought-signatures).
-    if (!policy.providerFixes.geminiSignaturePlaceholder || switches === 0 || ctx.model?.provider !== "google"
-      || geminiMajor(ctx.model.id) < 3 || !Array.isArray(event.payload?.contents)) return;
-    let steps = 0;
-    for (const c of event.payload.contents) {
-      if (c.role !== "model" || c.parts?.some((p: any) => p.thoughtSignature)) continue;
-      const call = c.parts?.find((p: any) => p.functionCall);
-      if (call) { call.thoughtSignature = "skip_thought_signature_validator"; steps++; }
-    }
-    if (!steps) return;
-    trace({ event: "provider_fix", session: ctx.sessionManager.getSessionId(), fix: "gemini_signature_placeholder", model: key, steps });
-    return event.payload;
+    sentLastMinute(key).push(Date.now()); // the request itself is never changed
   });
 
   // A floored path is caught before the edit runs, not after: switch up, then block the call so the stronger model redoes it.
@@ -347,22 +340,6 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  // A failed call ends Pi's run. Continue the task: on the same model after a one-off error, on another tier after a hard or repeated one.
-  pi.on("agent_before_settle", async (event: any, ctx) => {
-    if (!on || !lastError || recoveries >= policy.recovery.maxPerTask) return;
-    const failed = lastError;
-    lastError = null;
-    recoveries++;
-    await route(ctx, "after_error");
-    trace({ event: "recovery", session: ctx.sessionManager.getSessionId(), failedModel: failed.model, error: failed.message,
-      sameModel: !failed.avoided, to: policy.models[tier], attempt: recoveries });
-    return {
-      entries: [...event.entries, { type: "custom_message", customType: "router-recovery", display: false,
-        content: `The last model call failed (${failed.message}). Continue the task from where it stopped.` }],
-      continue: true,
-    };
-  });
-
   // One receipt per task: agent_settled fires once Pi will not continue (after retries and router continuations).
   pi.on("agent_settled", async (_event: any, ctx) => {
     if (!calls.length) return;
@@ -375,7 +352,7 @@ export default function (pi: ExtensionAPI) {
     for (const c of calls) mix[c.model] = (mix[c.model] ?? 0) + 1;
     const r4 = (n: number) => +n.toFixed(4);
     const receipt = { mix, costUsd: r4(spent), advisorUsd: r4(advisorUsd), cacheHitRate: +hit.toFixed(3), estimatedPinnedCostUsd: r4(pinnedEst),
-      switches, recoveries, routedCalls: { estimatedUsd: r4(estimated), actualUsd: r4(actual) } };
+      switches, routedCalls: { estimatedUsd: r4(estimated), actualUsd: r4(actual) } };
     trace({ event: "receipt", session: ctx.sessionManager.getSessionId(), outcome: lastStop, ...receipt });
     ctx.ui.notify(`router receipt: ${JSON.stringify(mix)} | $${receipt.costUsd} | cache hit ${(hit * 100).toFixed(0)}% | ${switches} switches | pinned to ${policy.pinnedModel}: ~$${receipt.estimatedPinnedCostUsd} (estimate)`, "info");
   });
