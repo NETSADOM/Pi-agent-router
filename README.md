@@ -12,7 +12,9 @@ TRP2 Week 1. A Pi extension that picks the model and reasoning effort for every 
 | Claims and how sure we are | [CLAIMS.md](CLAIMS.md) |
 | What it doesn't do (yet) | [KNOWN_GAPS.md](KNOWN_GAPS.md) |
 | Recommendation to the VP of Engineering | [MEMO.md](MEMO.md) |
-| Harbor adapter, run scripts, figures | [bench/](bench/): `routed_pi.py`, `final.sh`, `results.py`; run files in `bench/jobs/` |
+| Held-out run files (Harbor output: test result, provider usage, Best's receipt) | [runs/](runs/): `A/`, `B/`, `Best/`; `A-ratelimited/` keeps A's two 429-ended attempts |
+| Decision records of the Best runs, one file per held-out id | [traces/Best/](traces/Best/) (see [traces/README.md](traces/README.md)) |
+| Harbor adapter, run scripts, figures | [bench/](bench/): `routed_pi.py` (adapter), `final.sh` (runs a configuration), `results.py` (figures), `traces.py` (builds `traces/`); development runs in `bench/jobs/` |
 | Interim: Sim Hours world and incidents | [interim/](interim/) |
 
 **Platform:**
@@ -31,6 +33,30 @@ TRP2 Week 1. A Pi extension that picks the model and reasoning effort for every 
 We paid $0; every cost is at list price.
 
 **Held-out headline (12 December, 5 tasks, details in [RESULTS.md](RESULTS.md)):** each configuration passed 1 of 5. Best spent $0.40 at list price, against $2.10 for A (5.2× less) and $0.81 for B. Its median latency per call was 2.7 s, against 4.8 s and 3.2 s. It lost the one task A solved (pyinfra) and had a lower cache hit rate (0.82 against 0.94). Five tasks can't separate the three configurations on quality.
+
+## Quick start
+
+**Install the plugin into the pinned Pi version** (run this inside a container, never where your own keys sit):
+
+```sh
+npm install -g @earendil-works/pi-coding-agent@1.8.0 && mkdir -p ~/.pi/agent/extensions && cp -r router ~/.pi/agent/extensions/router
+```
+
+**Run one configuration (A, B or Best) through Harbor on a list of task ids.** This uses Harbor 0.28.0 with its built-in Pi agent, subclassed as `bench/routed_pi.py:RoutedPi` (Best) or `PinnedPi` (A, B). The keys come from an env file outside the repo:
+
+```sh
+docker run --rm --env-file <keys.env> -e CONFIG=Best -e SET=tuning -e TASKS="<id> <id> ..." -v /var/run/docker.sock:/var/run/docker.sock -v "<repo>:<repo>" -w "<repo>" docker:cli sh bench/final.sh
+```
+
+Leave out `SET` and `TASKS` to run the ids in HELDOUT.md into `runs/<CONFIG>/`. Then `python bench/results.py heldout` prints the RESULTS.md tables and `python bench/traces.py` rebuilds `traces/`.
+
+**Versions:** Pi `@earendil-works/pi-coding-agent` 1.8.0, Harbor 0.28.0, agent adapter `harbor.agents.installed.pi.Pi` (Harbor's own), subclassed in `bench/routed_pi.py`.
+
+## Findings nobody asked about
+
+- **The effort change costs cache.** On the same model, the call after a change of reasoning effort hit the cache 80% of the time, against 98% with no change (50 and 174 calls; RESULTS.md). Routers that prefer effort changes on the grounds that they keep the cache are only partly right with these providers.
+- **NVIDIA's free tier throttles the strongest model at a single agent's pace.** Pinned Ultra got `429 Too Many Requests` after 8 to 23 calls on three separate attempts, the last with nothing else on the key. A single probe straight after returned 200 (FAILURES.md F1). The 40 requests a minute we had assumed for the free tier did not hold.
+- **Gemini 3 rejects tool history from another model.** After a switch, Pi drops the other model's thought signatures, and Gemini 3 then returns `400 … missing a thought_signature`. Google's documented placeholder fixes it (`provider_fix`, 58 times in the held-out Best runs).
 
 **Credits:**
 - Harbor and Pi are used as published.
@@ -66,7 +92,7 @@ docker build -f Dockerfile.pi -t pi-sandbox .
 # offline tests (fake Pi events, real plugin code, no API calls)
 docker run --rm -v "${PWD}:/workspace:ro" --entrypoint sh pi-sandbox -c 'mkdir -p /node_modules && ln -s $(npm root -g)/@earendil-works/pi-coding-agent/node_modules/typebox /node_modules/typebox; node /workspace/router/test.mjs'
 # live check against the real providers, with pass/fail assertions
-docker run --rm -e GEMINI_API_KEY -e NVIDIA_API_KEY -v "${PWD}:/workspace:ro" -v "${PWD}/traces:/root/.pi/router" --entrypoint sh pi-sandbox /workspace/scripts/live-check.sh
+docker run --rm -e GEMINI_API_KEY -e NVIDIA_API_KEY -v "${PWD}:/workspace:ro" -v "${PWD}/traces/development:/root/.pi/router" --entrypoint sh pi-sandbox /workspace/scripts/live-check.sh
 # held-out runs, one configuration at a time (A, B, Best), then the figures:
 #   see the header of bench/final.sh;  python bench/results.py heldout
 ```

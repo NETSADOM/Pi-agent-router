@@ -26,7 +26,12 @@
 1. **Scope.** Internal tooling and test-writing tickets. Code under `payments/` and `auth/` stays on the strongest model regardless; this is already enforced in code.
 2. **Keys.** Paid keys with one shared rate budget. Most of our run's failures were free-tier rate limits.
 3. **Measure.** Pass rate on at least 50 tickets, routed against pinned, plus spend per merged change. Stop the pilot if the routed pass rate falls more than 5 points below pinned.
-4. **Control.** Any engineer can type `/route off` to pin the strong model. Every task ends with a receipt giving the model mix, the cost, and an *estimate* of what the strong model alone would have cost.
+
+## What an engineer sees, and how to turn it off
+
+- **While it works:** a status line after every decision, for example `router: nemotron-3.5-lightning · low · step_down`. Typing `/route` explains the last 5 decisions in plain words: which model, which rule fired, and what the engine advised. The estimated costs of staying and switching are in the decision records.
+- **At the end of each task:** a receipt with the model mix, the cost, the cache hit rate, the number of switches, and an *estimate* of what the strong model alone would have cost.
+- **To turn it off:** `/route off` pins the session to the strong model immediately and stops all routing; `/route on` resumes. To remove it entirely, delete `~/.pi/agent/extensions/router/`.
 
 ## Risks
 

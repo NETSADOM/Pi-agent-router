@@ -8,7 +8,7 @@ Three configurations ran the same 5 held-out SWE-rebench tasks (ids in [HELDOUT.
 | **B** | Pi pinned to the cheapest model, NVIDIA Nemotron 3.5 Lightning 30B, no router |
 | **Best** | Pi with `router/` (policy v8, engine `rules`), pool: Ultra (tier 3), Gemini 3.1 Flash-Lite (tier 2), Lightning (tier 1) |
 
-Every figure below is computed by `python bench/results.py heldout` from the committed run files in `bench/jobs/heldout-{A,B,Best}/`. Nothing is typed in by hand.
+Every figure below is computed by `python bench/results.py heldout` from the committed run files in `runs/{A,B,Best}/`. Nothing is typed in by hand.
 
 **Money.** All runs were on free tiers, so we paid **$0**. Costs are at **list price** (the `prices` in `router/policy.json`, USD per million tokens): what the same tokens would cost on a paid key. The NVIDIA prices are OpenRouter's for the same models.
 
@@ -30,21 +30,21 @@ Every figure below is computed by `python bench/results.py heldout` from the com
 
 | Task | Config | Outcome | LLM calls | USD | Wall-clock (min) | Switches | Model mix (calls) | Run files |
 |---|---|---|---|---|---|---|---|---|
-| nesquena__hermes-webui-330_interface | A | fail | 136 | 1.1261 | 26.6 | 0 | Ultra: 136 | `bench/jobs/heldout-A/2026-12-12__10-22-11/nesquena__hermes-webui-330_inter__ewataHM` |
-| pyinfra-dev__pyinfra-1679_interface | A | **pass** | 95 | 0.4709 | 26.7 | 0 | Ultra: 95 | `bench/jobs/heldout-A/2026-12-12__10-49-45/pyinfra-dev__pyinfra-1679_interf__wf2taZD` |
-| copier-org__copier-2646 | A | fail | 99 | 0.4678 | 19.1 | 0 | Ultra: 99 | `bench/jobs/heldout-A/2026-12-12__11-17-38/copier-org__copier-2646__Er7VUbj` |
-| olofk__fusesoc-776_interface | A | fail (ended by 429s) | 12 | 0.0136 | 3.2 | 0 | Ultra: 12 | `bench/jobs/heldout-A/2026-12-12__12-45-42/olofk__fusesoc-776_interface__ZtUFEWJ` |
-| sigma67__ytmusicapi-909_interface | A | fail (ended by 429s) | 20 | 0.0259 | 2.7 | 0 | Ultra: 20 | `bench/jobs/heldout-A/2026-12-12__12-49-40/sigma67__ytmusicapi-909_interfac__7EzyZM4` |
-| nesquena__hermes-webui-330_interface | B | fail | 65 | 0.0422 | 11.1 | 0 | Lightning: 65 | `bench/jobs/heldout-B/2026-12-12__10-22-21/nesquena__hermes-webui-330_inter__c4dgxAM` |
-| pyinfra-dev__pyinfra-1679_interface | B | fail | 58 | 0.0210 | 12.5 | 0 | Lightning: 58 | `bench/jobs/heldout-B/2026-12-12__10-34-49/pyinfra-dev__pyinfra-1679_interf__BvU9484` |
-| copier-org__copier-2646 | B | fail | 97 | 0.0431 | 31.7 | 0 | Lightning: 97 | `bench/jobs/heldout-B/2026-12-12__10-49-21/copier-org__copier-2646__RijkNhj` |
-| olofk__fusesoc-776_interface | B | **pass** | 55 | 0.0142 | 12.7 | 0 | Lightning: 55 | `bench/jobs/heldout-B/2026-12-12__11-22-33/olofk__fusesoc-776_interface__sh2aPVF` |
-| sigma67__ytmusicapi-909_interface | B | fail (AgentTimeoutError, 3000 s) | 661 | 0.6880 | 54.3 | 0 | Lightning: 661 | `bench/jobs/heldout-B/2026-12-12__11-36-29/sigma67__ytmusicapi-909_interfac__a9DGH7H` |
-| nesquena__hermes-webui-330_interface | Best | fail | 44 | 0.1090 | 6.9 | 7 | Flash-Lite 10, Ultra 1, Lightning 33 | `bench/jobs/heldout-Best/2026-12-12__12-24-38/nesquena__hermes-webui-330_inter__7HCe9WA` |
-| pyinfra-dev__pyinfra-1679_interface | Best | fail | 56 | 0.0330 | 10.5 | 7 | Flash-Lite 10, Ultra 2, Lightning 44 | `bench/jobs/heldout-Best/2026-12-12__11-34-00/pyinfra-dev__pyinfra-1679_interf__yu6kbmV` |
-| copier-org__copier-2646 | Best | fail | 85 | 0.1011 | 18.1 | 13 | Flash-Lite 26, Ultra 3, Lightning 56 | `bench/jobs/heldout-Best/2026-12-12__11-45-37/copier-org__copier-2646__NKvT2wM` |
-| olofk__fusesoc-776_interface | Best | **pass** | 26 | 0.0432 | 6.0 | 8 | Flash-Lite 11, Ultra 5, Lightning 10 | `bench/jobs/heldout-Best/2026-12-12__12-04-57/olofk__fusesoc-776_interface__vLQQVFL` |
-| sigma67__ytmusicapi-909_interface | Best | fail | 85 | 0.1154 | 10.2 | 16 | Flash-Lite 20, Ultra 5, Lightning 60 | `bench/jobs/heldout-Best/2026-12-12__12-12-16/sigma67__ytmusicapi-909_interfac__Jq79Mke` |
+| nesquena__hermes-webui-330_interface | A | fail | 136 | 1.1261 | 26.6 | 0 | Ultra: 136 | `runs/A/2026-12-12__10-22-11/nesquena__hermes-webui-330_inter__ewataHM` |
+| pyinfra-dev__pyinfra-1679_interface | A | **pass** | 95 | 0.4709 | 26.7 | 0 | Ultra: 95 | `runs/A/2026-12-12__10-49-45/pyinfra-dev__pyinfra-1679_interf__wf2taZD` |
+| copier-org__copier-2646 | A | fail | 99 | 0.4678 | 19.1 | 0 | Ultra: 99 | `runs/A/2026-12-12__11-17-38/copier-org__copier-2646__Er7VUbj` |
+| olofk__fusesoc-776_interface | A | fail (ended by 429s) | 12 | 0.0136 | 3.2 | 0 | Ultra: 12 | `runs/A/2026-12-12__12-45-42/olofk__fusesoc-776_interface__ZtUFEWJ` |
+| sigma67__ytmusicapi-909_interface | A | fail (ended by 429s) | 20 | 0.0259 | 2.7 | 0 | Ultra: 20 | `runs/A/2026-12-12__12-49-40/sigma67__ytmusicapi-909_interfac__7EzyZM4` |
+| nesquena__hermes-webui-330_interface | B | fail | 65 | 0.0422 | 11.1 | 0 | Lightning: 65 | `runs/B/2026-12-12__10-22-21/nesquena__hermes-webui-330_inter__c4dgxAM` |
+| pyinfra-dev__pyinfra-1679_interface | B | fail | 58 | 0.0210 | 12.5 | 0 | Lightning: 58 | `runs/B/2026-12-12__10-34-49/pyinfra-dev__pyinfra-1679_interf__BvU9484` |
+| copier-org__copier-2646 | B | fail | 97 | 0.0431 | 31.7 | 0 | Lightning: 97 | `runs/B/2026-12-12__10-49-21/copier-org__copier-2646__RijkNhj` |
+| olofk__fusesoc-776_interface | B | **pass** | 55 | 0.0142 | 12.7 | 0 | Lightning: 55 | `runs/B/2026-12-12__11-22-33/olofk__fusesoc-776_interface__sh2aPVF` |
+| sigma67__ytmusicapi-909_interface | B | fail (AgentTimeoutError, 3000 s) | 661 | 0.6880 | 54.3 | 0 | Lightning: 661 | `runs/B/2026-12-12__11-36-29/sigma67__ytmusicapi-909_interfac__a9DGH7H` |
+| nesquena__hermes-webui-330_interface | Best | fail | 44 | 0.1090 | 6.9 | 7 | Flash-Lite 10, Ultra 1, Lightning 33 | `runs/Best/2026-12-12__12-24-38/nesquena__hermes-webui-330_inter__7HCe9WA` |
+| pyinfra-dev__pyinfra-1679_interface | Best | fail | 56 | 0.0330 | 10.5 | 7 | Flash-Lite 10, Ultra 2, Lightning 44 | `runs/Best/2026-12-12__11-34-00/pyinfra-dev__pyinfra-1679_interf__yu6kbmV` |
+| copier-org__copier-2646 | Best | fail | 85 | 0.1011 | 18.1 | 13 | Flash-Lite 26, Ultra 3, Lightning 56 | `runs/Best/2026-12-12__11-45-37/copier-org__copier-2646__NKvT2wM` |
+| olofk__fusesoc-776_interface | Best | **pass** | 26 | 0.0432 | 6.0 | 8 | Flash-Lite 11, Ultra 5, Lightning 10 | `runs/Best/2026-12-12__12-04-57/olofk__fusesoc-776_interface__vLQQVFL` |
+| sigma67__ytmusicapi-909_interface | Best | fail | 85 | 0.1154 | 10.2 | 16 | Flash-Lite 20, Ultra 5, Lightning 60 | `runs/Best/2026-12-12__12-12-16/sigma67__ytmusicapi-909_interfac__Jq79Mke` |
 
 ## What it saves
 
@@ -74,7 +74,7 @@ Before each call, the router logs its estimate for the next call on the chosen m
 - **Totals.** Over the whole run the estimates were within 6% of reported usage. Switches were underestimated by 4%: the first call on a new model is priced cold, and it was cold.
 - **Single calls.** The error is larger, 25% at the median. The estimate prices the next call on the *last* prompt size, but a tool result can grow the prompt before the call goes out.
 
-**One switch decision, worked through** (Best, fusesoc, turn 3, `heldout-Best/2026-12-12__12-04-57/…/decisions.jsonl`):
+**One switch decision, worked through** (Best, fusesoc, turn 3, `runs/Best/2026-12-12__12-04-57/…/decisions.jsonl`):
 - **Situation.** The model was Flash-Lite (tier 2) after 3 clean turns, and the rules engine advised tier 1 at confidence 0.65. The prefix was 3,564 tokens, below Google's 4,096-token cache minimum, so staying on Flash-Lite could not hit the cache.
 - **Estimate for the next call.** Staying cost $0.00104 (3,564 × $0.25/M uncached, plus output). Switching to Lightning cost $0.00019 (cold at $0.05/M).
 - **Over the 5-call payback horizon.** Tier 1 came to $0.00068, against $0.00519 for tier 2 and $0.00711 for tier 3, so the rule was `step_down`. `appliedAtThisCall: true`: the next call went to Lightning.
@@ -99,8 +99,8 @@ A change of effort kept the cache on 80% of calls, against 98% with no change. I
 
 | What | Where | Counted? |
 |---|---|---|
-| A, fusesoc and ytmusicapi, attempts 1 and 2: ended by NVIDIA 429s. Attempt 1 ran in parallel with B and Best on the same key; attempt 2 overlapped Best only partly. | `bench/jobs/heldout-A-ratelimited/` (4 trials) | No. Rerun under the rule below. |
-| A, fusesoc and ytmusicapi, attempt 3: run alone, still ended by 429s (12 and 20 calls) | `bench/jobs/heldout-A/2026-12-12__12-45-42`, `…12-49-40` | **Yes**, as fails. Three attempts failed the same way, so this is how pinned Ultra behaves on this key, not bad luck. |
+| A, fusesoc and ytmusicapi, attempts 1 and 2: ended by NVIDIA 429s. Attempt 1 ran in parallel with B and Best on the same key; attempt 2 overlapped Best only partly. | `runs/A-ratelimited/` (4 trials) | No. Rerun under the rule below. |
+| A, fusesoc and ytmusicapi, attempt 3: run alone, still ended by 429s (12 and 20 calls) | `runs/A/2026-12-12__12-45-42`, `…12-49-40` | **Yes**, as fails. Three attempts failed the same way, so this is how pinned Ultra behaves on this key, not bad luck. |
 | Best on the Mistral pool (before tier 2 moved to Gemini) | not committed (partial; Mistral returned 402) | No. Different pool. |
 | Best, hermes, attempt 1: Harbor's start-up check failed ("Docker daemon is not running"); no trial was created | launcher log only | No. Rerun at 12:24. |
 

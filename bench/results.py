@@ -1,6 +1,6 @@
 """Builds the figures in RESULTS.md from the committed run files only.
 
-For each configuration (A, B, Best) it reads bench/jobs/<set>-<config>/*/<task>__*/:
+For each configuration (A, B, Best) it reads runs/<config>/*/<task>__*/ (held-out) or bench/jobs/<set>-<config>/ (tuning):
   result.json                       pass (verifier reward 1.0), wall-clock (started_at -> finished_at), exceptions
   agent/pi/sessions/*.jsonl         every LLM call: model, uncached input, cached input, output, latency
   agent/router/decisions.jsonl      Best only: switches (receipt), sub-task usage, decisions
@@ -19,6 +19,11 @@ from datetime import datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 POLICY = json.load(open(os.path.join(ROOT, "router", "policy.json"), encoding="utf-8"))
 PRICES = POLICY.get("prices", {})
+
+
+def jobs(set_, name):
+    """Held-out runs live in runs/<config>/, tuning runs in bench/jobs/<set>-<config>/."""
+    return os.path.join(ROOT, "runs", name) if set_ == "heldout" else os.path.join(ROOT, "bench", "jobs", f"{set_}-{name}")
 
 
 def ts(s):
@@ -87,7 +92,7 @@ def trial(d):
 
 def config(set_, name):
     trials = {}
-    for d in sorted(glob.glob(os.path.join(ROOT, "bench", "jobs", f"{set_}-{name}", "*", "*__*"))):
+    for d in sorted(glob.glob(os.path.join(jobs(set_, name), "*", "*__*"))):
         if os.path.exists(os.path.join(d, "result.json")):
             t = trial(d)
             trials[t["task"]] = t  # the latest run of a task counts; reruns are listed in the run files
@@ -144,7 +149,7 @@ def estimates(set_):
     usage the provider then reported for that call (actual.costUsd, list price). Calls that errored carry no usage and are left out.
     Also: does a change of effort on the same model lose the cache? (cacheRead on the next call, prefix above the cache minimum)."""
     recs = []
-    for f in sorted(glob.glob(os.path.join(ROOT, "bench", "jobs", f"{set_}-Best", "*", "*", "agent", "router", "decisions.jsonl"))):
+    for f in sorted(glob.glob(os.path.join(jobs(set_, "Best"), "*", "*", "agent", "router", "decisions.jsonl"))):
         rows = [json.loads(l) for l in open(f, encoding="utf-8") if l.strip()]
         recs.append([r for r in rows if "estimateUsd" in r and r.get("actual") and r.get("stopReason") != "error" and not r.get("superseded")])
     groups = {"stayed on the same model": lambda r: r["from"] == r["to"], "switched model": lambda r: r["from"] != r["to"]}

@@ -3,12 +3,12 @@
 #   CONFIG=A    Pi pinned to the strongest model in the pool (policy.json pinnedModel), default effort, no router
 #   CONFIG=B    Pi pinned to the cheapest model (policy.json models["1"]), no router
 #   CONFIG=Best Pi with router/ (engine from policy.json), started on the pinned model
-# SET=heldout (default) runs the five ids in HELDOUT.md into bench/jobs/heldout-<CONFIG>/;
+# SET=heldout (default) runs the five ids in HELDOUT.md into runs/<CONFIG>/;
 # SET=tuning runs $TASKS (space-separated SWE-rebench ids) into bench/jobs/tuning-<CONFIG>/.
 # Run it in a container with the Docker socket and the repo at the path the daemon sees, keys from an env file
 # outside the repo (never committed, never printed):
-#   docker run --rm --env-file C:\Users\netsa\.copperline.env -e CONFIG=A -v /var/run/docker.sock:/var/run/docker.sock \
-#     -v "C:\Users\netsa\Tenx\Agent:/run/desktop/mnt/host/c/Users/netsa/Tenx/Agent" -w /run/desktop/mnt/host/c/Users/netsa/Tenx/Agent \
+#   docker run --rm --env-file <keys.env outside the repo> -e CONFIG=A -v /var/run/docker.sock:/var/run/docker.sock \
+#     -v "<repo>:<repo path as the Docker daemon sees it>" -w "<that path>" \
 #     docker:cli sh bench/final.sh      (docker:cli has the compose plugin Harbor needs; Debian's docker.io does not)
 set -e
 : "${CONFIG:?CONFIG=A|B|Best}"
@@ -30,7 +30,7 @@ if [ "$SET" = heldout ]; then
   TASKS=$(grep -o '^[a-z0-9_.-]*__[A-Za-z0-9_.-]*:' HELDOUT.md | tr -d ':' | tr '\n' ' ')
 fi
 : "${TASKS:?no tasks}"
-OUT=bench/jobs/$SET-$CONFIG
+if [ "$SET" = heldout ]; then OUT=runs/$CONFIG; else OUT=bench/jobs/$SET-$CONFIG; fi
 mkdir -p "$OUT"
 for t in $TASKS; do
   short=$(printf %.32s "$t")   # Harbor cuts trial dir names to 32 characters

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Live check of the router against the real providers, in a throwaway repo inside the container.
 # Run from the repo root (keys come from your shell, never from a file):
-#   docker run --rm -e GEMINI_API_KEY -e NVIDIA_API_KEY -v "${PWD}:/workspace:ro" -v "${PWD}/traces:/root/.pi/router" --entrypoint sh pi-sandbox /workspace/scripts/live-check.sh
+#   docker run --rm -e GEMINI_API_KEY -e NVIDIA_API_KEY -v "${PWD}:/workspace:ro" -v "${PWD}/traces/development:/root/.pi/router" --entrypoint sh pi-sandbox /workspace/scripts/live-check.sh
 set -e
 mkdir -p /work/demo/services/payments && cd /work/demo && git init -q
 printf 'def fee(amount):\n    return amount * 0.03\n' > services/payments/fees.py
